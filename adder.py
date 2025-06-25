@@ -42,7 +42,7 @@ class App:
         self.work_dir = work_dir
         self.simp = simp
         self.extended_file = os.path.join(self.work_dir, "tigress.dict.yaml")
-        self.simp_file = os.path.join(self.work_dir, "tigress_simple_phrases.dict.yaml")
+        self.simp_file = os.path.join(self.work_dir, "tigress_simple.dict.yaml")
         self.pinyin_file = os.path.join(self.work_dir, "pinyin.dict.yaml")
         self.core_file = os.path.join(self.work_dir, "charset.dict.yaml")
         self.simple_dict: dict[str, str] = {}
@@ -474,7 +474,7 @@ class App:
                 state = self.append_line_to_file(
                     self.simp_file, new_word, new_code, new_weight
                 )
-                new_source = "tigress_simple_phrases"
+                new_source = "tigress_simple"
             elif os.path.exists(self.extended_file):
                 state = self.append_line_to_file(
                     self.extended_file, new_word, new_code, new_weight

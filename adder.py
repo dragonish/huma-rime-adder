@@ -41,10 +41,10 @@ class App:
         self.master = master
         self.work_dir = work_dir
         self.simp = simp
-        self.extended_file = os.path.join(self.work_dir, "tigress.extended.dict.yaml")
-        self.simp_file = os.path.join(self.work_dir, "tigress_simp_ci.dict.yaml")
-        self.pinyin_file = os.path.join(self.work_dir, "PY_c.dict.yaml")
-        self.core_file = os.path.join(self.work_dir, "core2022.dict.yaml")
+        self.extended_file = os.path.join(self.work_dir, "tigress.dict.yaml")
+        self.simp_file = os.path.join(self.work_dir, "tigress_simple_phrases.dict.yaml")
+        self.pinyin_file = os.path.join(self.work_dir, "pinyin.dict.yaml")
+        self.core_file = os.path.join(self.work_dir, "charset.dict.yaml")
         self.simple_dict: dict[str, str] = {}
         self.code_dict: dict[str, list[CodeUnit]] = {}
         self.core_set: set[str] = set()
@@ -219,7 +219,7 @@ class App:
             self.simple_dict,
             self.code_dict,
             extended_lines,
-            "tigress.extended",
+            "tigress",
         )
         logger.info("解析用户扩展码表文件: {}", self.extended_file)
 
@@ -461,7 +461,7 @@ class App:
         clean_word = self.get_clean_word(new_word)
         new_code = self.new_code_var.get()
         new_weight = str_to_int(self.new_weight_var.get())
-        new_source = "tigress.extended"
+        new_source = "tigress"
 
         if clean_word and new_code:
             is_simp = False  # 是否为简词
@@ -474,7 +474,7 @@ class App:
                 state = self.append_line_to_file(
                     self.simp_file, new_word, new_code, new_weight
                 )
-                new_source = "tigress_simp_ci"
+                new_source = "tigress_simple_phrases"
             elif os.path.exists(self.extended_file):
                 state = self.append_line_to_file(
                     self.extended_file, new_word, new_code, new_weight
@@ -796,7 +796,7 @@ if __name__ == "__main__":
     os.chdir(work_dir)
     logger.info("工作目录: {}", work_dir)
 
-    tigress_extended_dict_yaml = os.path.join(work_dir, "tigress.extended.dict.yaml")
+    tigress_extended_dict_yaml = os.path.join(work_dir, "tigress.dict.yaml")
     if not os.path.exists(tigress_extended_dict_yaml):
         logger.error("没有找到用户扩展码表文件: {}", tigress_extended_dict_yaml)
         logger.warning("缺失必要文件，程序结束运行，退出代码: {}", 1)

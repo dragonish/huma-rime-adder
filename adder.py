@@ -576,7 +576,7 @@ class App:
             bool: 是否执行成功
         """
         try:
-            with io.open(file_path, mode="a+") as f:
+            with io.open(file_path, mode="a+", newline="\n") as f:
                 input_list: list[str] = []
                 f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
                 for line in f:

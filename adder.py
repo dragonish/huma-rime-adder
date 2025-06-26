@@ -666,6 +666,89 @@ class App:
             logger.error("值错误: {}", file_path)
         return False
 
+    def override_simp(self) -> None:
+        """重写简词表文件"""
+        source_content: list[str] = []
+        simp_list: list[CacheUnit] = []
+
+        columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
+
+        lines = self.read_file(self.simp_file)
+        logger.debug("开始重写简词码表: {}", self.simp_file)
+        in_header = True
+        columns_scope = False
+        for line in lines:
+            item = line.strip()
+            if in_header:
+                source_content.append(line)
+                if item == "...":
+                    in_header = False
+                    continue
+
+                if item == "columns:":
+                    columns_scope = True
+                    continue
+
+                if columns_scope:
+                    if item.count(":") > 0:
+                        columns_scope = False
+                        continue
+                    parse_columns(columns_dict, item)
+            else:
+                fields = item.split("\t")
+                if len(fields) < 3:
+                    continue
+                word = fields[columns_dict["text"]]
+                code = fields[columns_dict["code"]]
+                weight = fields[columns_dict["weight"]]
+
+                if len(word) > 0:
+                    state = False
+                    for cache_item in self.simp_cached:
+                        if cache_item["code"] == code:
+                            simp_list.append(cache_item)
+                            self.simp_cached.remove(cache_item)
+                            state = True
+                            logger.info(
+                                "将 {code} 的简词由 {old} 替换为 {new}",
+                                code=code,
+                                old=word,
+                                new=cache_item["word"],
+                            )
+                            break
+                    if not state:
+                        simp_list.append({"word": word, "code": code, "weight": weight})
+
+        input_list: list[str] = []
+        for i in range(3):
+            if columns_dict["text"] == i:
+                input_list.append("{text}")
+            elif columns_dict["code"] == i:
+                input_list.append("{code}")
+            elif columns_dict["weight"] == i:
+                input_list.append("{weight}")
+        format_str = "\t".join(input_list)
+
+        if len(self.simp_cached) > 0:
+            simp_list = simp_list + self.simp_cached
+            for item in self.simp_cached:
+                logger.info(
+                    "新增简词: {word}\t{code}", word=item["word"], code=item["code"]
+                )
+
+        with io.open(self.simp_file, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码简词码表\n\n")
+            for line in source_content:
+                f.write(line + "\n")
+            for item in simp_list:
+                input = format_str.format(
+                    text=item["word"],
+                    code=item["code"],
+                    weight=item["weight"],
+                )
+                f.write("\n" + input)
+        logger.info("重写简词码表完成")
+
     def read_file(self, path: str) -> list[str]:
         """读取文件至列表，行尾不含换行符，自动过滤掉空行和以 `#` 开头的项
 
@@ -716,8 +799,8 @@ class App:
             if self.append_lines_to_file(self.extended_file, self.extended_cached):
                 write_state = True
         if len(self.simp_cached) > 0:
-            if self.append_lines_to_file(self.simp_file, self.simp_cached):
-                write_state = True
+            self.override_simp()
+            write_state = True
         if len(self.pinyin_cached) > 0:
             self.parse_pinyin(self.read_file(self.pinyin_file))
             if len(self.pinyin_cached) > 0:

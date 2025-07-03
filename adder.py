@@ -35,21 +35,21 @@ class App:
         self,
         master: tk.Tk,
         work_dir: str,
-        simp: bool,
     ) -> None:
         """构造器
 
         Args:
             master (tk.Tk): Tkinter 窗口对象
             work_dir (str): 工作目录
-            simp (bool): 自动编码三简词以及允许插入简词表
         """
         self.master = master
         self.work_dir = work_dir
-        self.simp = simp
 
         self.extended_file = os.path.join(self.work_dir, "tigress.dict.yaml")
         self.simp_file = os.path.join(self.work_dir, "tigress_simple.dict.yaml")
+        self.tigress_phrases_file = os.path.join(
+            self.work_dir, "tigress_phrases.dict.yaml"
+        )
         self.pinyin_file = os.path.join(self.work_dir, "pinyin.dict.yaml")
         self.core_file = os.path.join(self.work_dir, "charset.dict.yaml")
 
@@ -63,6 +63,7 @@ class App:
         )
 
         self.extended_cached: list[CacheUnit] = []
+        self.phrases_cached: list[CacheUnit] = []
         self.simp_cached: list[CacheUnit] = []
         self.pinyin_cached: list[CacheUnit] = []
         self.pinyin_set: set[str] = set([])
@@ -299,10 +300,9 @@ class App:
                     continue
 
                 if columns_scope:
-                    if item.count(":") > 0:
+                    if parse_columns(columns_dict, item):
                         columns_scope = False
                         continue
-                    parse_columns(columns_dict, item)
             else:
                 fields = item.split("\t")
                 if len(fields) < 2:
@@ -517,23 +517,35 @@ class App:
 
         if clean_word and new_code:
             is_simp = False  # 是否为简词
-            if self.simp and len(clean_word) > 1 and len(new_code) < 4:
+            if len(clean_word) > 1 and len(new_code) < 4:
                 is_simp = True
 
-            if is_simp and os.path.exists(self.simp_file):
+            if is_simp:
                 # 缓存至简词表中
                 self.simp_cached.append(
                     {"word": new_word, "code": new_code, "weight": new_weight}
                 )
                 new_source = "tigress_simple"
-            elif os.path.exists(self.extended_file):
-                self.extended_cached.append(
-                    {"word": new_word, "code": new_code, "weight": new_weight}
-                )
             else:
-                logger.error("没有找到用户扩展码表文件: {}", self.extended_file)
-                self.status_var.set("没有找到用户扩展码表文件")
-                return
+                in_phrases = False
+                if new_code in self.code_dict:
+                    for unit in self.code_dict[new_code]:
+                        if new_word == unit["word"]:
+                            if unit["source"] == "tigress_phrases":
+                                self.phrases_cached.append(
+                                    {
+                                        "word": new_word,
+                                        "code": new_code,
+                                        "weight": new_weight,
+                                    }
+                                )
+                            in_phrases = True
+                            break
+
+                if not in_phrases:
+                    self.extended_cached.append(
+                        {"word": new_word, "code": new_code, "weight": new_weight}
+                    )
 
             if not close:
                 if new_code in self.code_dict:
@@ -591,7 +603,7 @@ class App:
             self.listbox.delete(0, "end")
             self.new_weight_var.set("0")
             # ? 自动编码三简词
-            if self.simp and len(clean_word) == 3 and len(new_code) == 4:
+            if len(clean_word) == 3 and len(new_code) == 4:
                 three_code = new_code[:3]
                 self.new_code_var.set(three_code)
                 if not three_code in self.code_dict:
@@ -690,10 +702,9 @@ class App:
                     continue
 
                 if columns_scope:
-                    if item.count(":") > 0:
+                    if parse_columns(columns_dict, item):
                         columns_scope = False
                         continue
-                    parse_columns(columns_dict, item)
             else:
                 fields = item.split("\t")
                 if len(fields) < 3:
@@ -719,15 +730,7 @@ class App:
                     if not state:
                         simp_list.append({"word": word, "code": code, "weight": weight})
 
-        input_list: list[str] = []
-        for i in range(3):
-            if columns_dict["text"] == i:
-                input_list.append("{text}")
-            elif columns_dict["code"] == i:
-                input_list.append("{code}")
-            elif columns_dict["weight"] == i:
-                input_list.append("{weight}")
-        format_str = "\t".join(input_list)
+        format_str = get_format_str(columns_dict)
 
         if len(self.simp_cached) > 0:
             simp_list = simp_list + self.simp_cached
@@ -748,6 +751,153 @@ class App:
                 )
                 f.write("\n" + input)
         logger.info("重写简词码表完成")
+
+    def override_extended(self):
+        """重写扩展码表文件"""
+        source_content: list[str] = []
+        extended_list: list[CacheUnit] = []
+
+        columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
+        lines = self.read_file(self.extended_file)
+        logger.debug("开始重写扩展码表: {}", self.extended_file)
+        in_header = True
+        columns_scope = False
+        for line in lines:
+            item = line.strip()
+            if in_header:
+                source_content.append(line)
+                if item == "...":
+                    in_header = False
+                    continue
+
+                if item == "columns:":
+                    columns_scope = True
+                    continue
+
+                if columns_scope:
+                    if parse_columns(columns_dict, item):
+                        columns_scope = False
+                        continue
+            else:
+                fields = item.split("\t")
+                if len(fields) < 3:
+                    continue
+                word = fields[columns_dict["text"]]
+                code = fields[columns_dict["code"]]
+                weight = fields[columns_dict["weight"]]
+
+                if len(word) > 0:
+                    state = False
+                    for cache_item in self.extended_cached:
+                        if cache_item["word"] == word and cache_item["code"] == code:
+                            extended_list.append(cache_item)
+                            self.extended_cached.remove(cache_item)
+                            state = True
+                            logger.info(
+                                "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                                word=word,
+                                code=code,
+                                old=weight,
+                                new=cache_item["weight"],
+                            )
+                            break
+                    if not state:
+                        extended_list.append(
+                            {"word": word, "code": code, "weight": weight}
+                        )
+
+        format_str = get_format_str(columns_dict)
+
+        if len(self.simp_cached) > 0:
+            extended_list = extended_list + self.extended_cached
+            for item in self.extended_cached:
+                logger.info(
+                    "新增扩展词条: {word}\t{code}", word=item["word"], code=item["code"]
+                )
+
+        with io.open(self.extended_file, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码主码表\n\n")
+            for line in source_content:
+                f.write(line + "\n")
+            for item in extended_list:
+                input = format_str.format(
+                    text=item["word"],
+                    code=item["code"],
+                    weight=item["weight"],
+                )
+                f.write("\n" + input)
+        logger.info("重写扩展码表完成")
+
+    def handle_tigress_phrases(self) -> None:
+        """重写词组码表文件"""
+        source_content: list[str] = []
+        phrases_list: list[CacheUnit] = []
+        tigress_phrases_columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
+
+        lines = self.read_file(self.tigress_phrases_file)
+        logger.debug("开始重写词组码表: {}", self.tigress_phrases_file)
+        in_header = True
+        columns_scope = False
+        for line in lines:
+            item = line.strip()
+            if in_header:
+                source_content.append(line)
+                if item == "...":
+                    in_header = False
+                    continue
+
+                if item == "columns:":
+                    columns_scope = True
+                    continue
+
+                if columns_scope:
+                    if parse_columns(tigress_phrases_columns_dict, item):
+                        columns_scope = False
+            else:
+                fields = item.split("\t")
+                if len(fields) < 3:
+                    continue
+                word = fields[tigress_phrases_columns_dict["text"]]
+                code = fields[tigress_phrases_columns_dict["code"]]
+                weight = fields[tigress_phrases_columns_dict["weight"]]
+
+                if len(word) > 0:
+                    state = False
+                    for cache_item in self.phrases_cached:
+                        if cache_item["word"] == word and cache_item["code"] == code:
+                            phrases_list.append(cache_item)
+                            self.phrases_cached.remove(cache_item)
+                            state = True
+                            logger.info(
+                                "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                                word=word,
+                                code=code,
+                                old=weight,
+                                new=cache_item["weight"],
+                            )
+                            break
+                    if not state:
+                        phrases_list.append(
+                            {"word": word, "code": code, "weight": weight}
+                        )
+
+        if len(self.phrases_cached) > 0:
+            self.extended_cached = self.extended_cached + self.phrases_cached
+
+        format_str = get_format_str(tigress_phrases_columns_dict)
+
+        with io.open(self.tigress_phrases_file, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码词组码表\n\n")
+            for line in source_content:
+                f.write(line + "\n")
+            for item in phrases_list:
+                input = format_str.format(
+                    text=item["word"],
+                    code=item["code"],
+                    weight=item["weight"],
+                )
+                f.write("\n" + input)
+        logger.info("重写词组码表完成")
 
     def read_file(self, path: str) -> list[str]:
         """读取文件至列表，行尾不含换行符，自动过滤掉空行和以 `#` 开头的项
@@ -795,9 +945,12 @@ class App:
         """
         write_state = False
 
+        if len(self.phrases_cached) > 0:
+            self.handle_tigress_phrases()
+            write_state = True
         if len(self.extended_cached) > 0:
-            if self.append_lines_to_file(self.extended_file, self.extended_cached):
-                write_state = True
+            self.override_extended()
+            write_state = True
         if len(self.simp_cached) > 0:
             self.override_simp()
             write_state = True
@@ -824,12 +977,14 @@ def str_to_int(input: str):
     return 0
 
 
-def parse_columns(columns: Columns, line: str) -> None:
+def parse_columns(columns: Columns, line: str) -> bool:
     """解析列配置
 
     Args:
         columns (Columns): 列配置字典
         line (str): 行内容
+    Returns:
+        bool: 是否已解析完
     """
     if line.startswith("- text"):
         columns["text"] = max(cast(Iterable[int], columns.values())) + 1
@@ -837,6 +992,22 @@ def parse_columns(columns: Columns, line: str) -> None:
         columns["code"] = max(cast(Iterable[int], columns.values())) + 1
     elif line.startswith("- weight"):
         columns["weight"] = max(cast(Iterable[int], columns.values())) + 1
+
+    return max(cast(Iterable[int], columns.values())) == 3
+
+
+def get_format_str(columns: Columns) -> str:
+    """获取格式化字符串"""
+    input_list: list[str] = []
+    for i in range(3):
+        if columns["text"] == i:
+            input_list.append("{text}")
+        elif columns["code"] == i:
+            input_list.append("{code}")
+        elif columns["weight"] == i:
+            input_list.append("{weight}")
+    format_str = "\t".join(input_list)
+    return format_str
 
 
 @logger.catch
@@ -869,10 +1040,9 @@ def parse_lines(
                 continue
 
             if columns_scope:
-                if item.count(":") > 0:
+                if parse_columns(columns_dict, item):
                     columns_scope = False
                     continue
-                parse_columns(columns_dict, item)
         else:
             fields = item.split("\t")
             if len(fields) < 3:
@@ -915,12 +1085,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="虎码秃版加词器")
     ap.add_argument("-l", "--log", action="store_true", help="记录日志")
     ap.add_argument("-w", "--work", required=False, help="自定义工作目录")
-    ap.add_argument(
-        "-s",
-        "--simp",
-        action="store_true",
-        help="在添加三字词后自动尝试编码三简词，并允许将简词插入至简词表",
-    )
 
     args = vars(ap.parse_args())
     if args["log"]:
@@ -945,13 +1109,10 @@ if __name__ == "__main__":
         logger.warning("缺失必要文件，程序结束运行，退出代码: {}", 1)
         sys.exit(1)  #! 退出程序
 
-    if args["simp"]:
-        logger.info("已启用自动编码三简词及允许将简词插入至简词表")
-
     logger.info("显示程序窗口")
     # 创建主窗口
     root = tk.Tk()
-    app = App(root, work_dir, args["simp"])
+    app = App(root, work_dir)
 
     # 运行主循环
     root.mainloop()

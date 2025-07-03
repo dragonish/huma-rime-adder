@@ -807,6 +807,8 @@ class App:
                         )
 
         format_str = get_format_str(columns_dict)
+        if len(self.extended_cached) > 0:
+            extended_list = extended_list + self.extended_cached
 
         if len(self.simp_cached) > 0:
             extended_list = extended_list + self.extended_cached

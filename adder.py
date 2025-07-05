@@ -995,7 +995,7 @@ def parse_columns(columns: Columns, line: str) -> bool:
     elif line.startswith("- weight"):
         columns["weight"] = max(cast(Iterable[int], columns.values())) + 1
 
-    return max(cast(Iterable[int], columns.values())) == 3
+    return max(cast(Iterable[int], columns.values())) == 2
 
 
 def get_format_str(columns: Columns) -> str:

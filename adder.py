@@ -976,13 +976,13 @@ class App:
 
         if len(self.characters_cached) > 0:
             for cache_item in self.characters_cached:
-                characters_lines.append(
-                    format_str.format(
-                        text=cache_item["word"],
-                        code=cache_item["code"],
-                        weight=cache_item["weight"],
-                    )
+                input = format_str.format(
+                    text=cache_item["word"],
+                    code=cache_item["code"],
+                    weight=cache_item["weight"],
                 )
+                characters_lines.append(input)
+                logger.info("新增单字: {input}", input=input)
 
         with io.open(self.tigress_characters_file, mode="w", newline="\n") as f:
             f.write("# encoding: utf-8\n# 虎码单字码表\n\n")

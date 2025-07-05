@@ -725,7 +725,6 @@ class App:
                             old=word,
                             new=cache_item["word"],
                         )
-                        break
                 if not state:
                     simp_list.append({"word": word, "code": code, "weight": weight})
 
@@ -798,7 +797,6 @@ class App:
                             old=weight,
                             new=cache_item["weight"],
                         )
-                        break
                 if not state:
                     extended_list.append({"word": word, "code": code, "weight": weight})
 
@@ -872,7 +870,6 @@ class App:
                             old=weight,
                             new=cache_item["weight"],
                         )
-                        break
                 if not state:
                     phrases_list.append({"word": word, "code": code, "weight": weight})
 

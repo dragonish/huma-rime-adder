@@ -821,10 +821,8 @@ class App:
                     extended_list.append({"word": word, "code": code, "weight": weight})
 
         format_str = get_format_str(columns_dict)
-        if len(self.extended_cached) > 0:
-            extended_list = extended_list + self.extended_cached
 
-        if len(self.simp_cached) > 0:
+        if len(self.extended_cached) > 0:
             extended_list = extended_list + self.extended_cached
             for item in self.extended_cached:
                 logger.info(

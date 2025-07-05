@@ -713,22 +713,21 @@ class App:
                 code = fields[columns_dict["code"]]
                 weight = fields[columns_dict["weight"]]
 
-                if len(word) > 0:
-                    state = False
-                    for cache_item in self.simp_cached:
-                        if cache_item["code"] == code:
-                            simp_list.append(cache_item)
-                            self.simp_cached.remove(cache_item)
-                            state = True
-                            logger.info(
-                                "将 {code} 的简词由 {old} 替换为 {new}",
-                                code=code,
-                                old=word,
-                                new=cache_item["word"],
-                            )
-                            break
-                    if not state:
-                        simp_list.append({"word": word, "code": code, "weight": weight})
+                state = False
+                for cache_item in self.simp_cached:
+                    if cache_item["code"] == code:
+                        simp_list.append(cache_item)
+                        self.simp_cached.remove(cache_item)
+                        state = True
+                        logger.info(
+                            "将 {code} 的简词由 {old} 替换为 {new}",
+                            code=code,
+                            old=word,
+                            new=cache_item["word"],
+                        )
+                        break
+                if not state:
+                    simp_list.append({"word": word, "code": code, "weight": weight})
 
         format_str = get_format_str(columns_dict)
 
@@ -786,25 +785,22 @@ class App:
                 code = fields[columns_dict["code"]]
                 weight = fields[columns_dict["weight"]]
 
-                if len(word) > 0:
-                    state = False
-                    for cache_item in self.extended_cached:
-                        if cache_item["word"] == word and cache_item["code"] == code:
-                            extended_list.append(cache_item)
-                            self.extended_cached.remove(cache_item)
-                            state = True
-                            logger.info(
-                                "将 {word}({code}) 的字频由 {old} 替换为 {new}",
-                                word=word,
-                                code=code,
-                                old=weight,
-                                new=cache_item["weight"],
-                            )
-                            break
-                    if not state:
-                        extended_list.append(
-                            {"word": word, "code": code, "weight": weight}
+                state = False
+                for cache_item in self.extended_cached:
+                    if cache_item["word"] == word and cache_item["code"] == code:
+                        extended_list.append(cache_item)
+                        self.extended_cached.remove(cache_item)
+                        state = True
+                        logger.info(
+                            "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                            word=word,
+                            code=code,
+                            old=weight,
+                            new=cache_item["weight"],
                         )
+                        break
+                if not state:
+                    extended_list.append({"word": word, "code": code, "weight": weight})
 
         format_str = get_format_str(columns_dict)
         if len(self.extended_cached) > 0:
@@ -863,25 +859,22 @@ class App:
                 code = fields[tigress_phrases_columns_dict["code"]]
                 weight = fields[tigress_phrases_columns_dict["weight"]]
 
-                if len(word) > 0:
-                    state = False
-                    for cache_item in self.phrases_cached:
-                        if cache_item["word"] == word and cache_item["code"] == code:
-                            phrases_list.append(cache_item)
-                            self.phrases_cached.remove(cache_item)
-                            state = True
-                            logger.info(
-                                "将 {word}({code}) 的字频由 {old} 替换为 {new}",
-                                word=word,
-                                code=code,
-                                old=weight,
-                                new=cache_item["weight"],
-                            )
-                            break
-                    if not state:
-                        phrases_list.append(
-                            {"word": word, "code": code, "weight": weight}
+                state = False
+                for cache_item in self.phrases_cached:
+                    if cache_item["word"] == word and cache_item["code"] == code:
+                        phrases_list.append(cache_item)
+                        self.phrases_cached.remove(cache_item)
+                        state = True
+                        logger.info(
+                            "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                            word=word,
+                            code=code,
+                            old=weight,
+                            new=cache_item["weight"],
                         )
+                        break
+                if not state:
+                    phrases_list.append({"word": word, "code": code, "weight": weight})
 
         if len(self.phrases_cached) > 0:
             self.extended_cached = self.extended_cached + self.phrases_cached

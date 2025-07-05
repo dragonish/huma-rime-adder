@@ -984,7 +984,7 @@ class App:
                     )
                 )
 
-        with io.open(self.tigress_phrases_file, mode="w", newline="\n") as f:
+        with io.open(self.tigress_characters_file, mode="w", newline="\n") as f:
             f.write("# encoding: utf-8\n# 虎码单字码表\n\n")
             for line in source_content:
                 f.write(line + "\n")

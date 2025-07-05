@@ -651,6 +651,7 @@ class App:
             bool: 是否执行成功
         """
         try:
+            logger.debug("处理码表文件 {table}", table=file_path)
             with io.open(file_path, mode="a+", newline="\n") as f:
                 input_list: list[str] = []
                 f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
@@ -684,8 +685,7 @@ class App:
                     )
                     f.write(input + "\n")
                     logger.info(
-                        "向码表文件 {table} 插入新行: {input}",
-                        table=file_path,
+                        "插入新行: {input}",
                         input=input,
                     )
 
@@ -1010,8 +1010,7 @@ class App:
                 input = cache + "\tt"
                 f.write(input + "\n")
                 logger.info(
-                    "向码表文件 {table} 插入新行: {input}",
-                    table=self.charset_file,
+                    "插入新行: {input}",
                     input=input,
                 )
         logger.info("处理字集码表完成")

@@ -50,6 +50,10 @@ class App:
         self.tigress_phrases_file = os.path.join(
             self.work_dir, "tigress_phrases.dict.yaml"
         )
+        self.tigress_characters_file = os.path.join(
+            self.work_dir, "tigress_characters.dict.yaml"
+        )
+        self.charset_file = os.path.join(self.work_dir, "charset.dict.yaml")
         self.pinyin_file = os.path.join(self.work_dir, "pinyin.dict.yaml")
         self.core_file = os.path.join(self.work_dir, "charset.dict.yaml")
 
@@ -63,8 +67,10 @@ class App:
         )
 
         self.extended_cached: list[CacheUnit] = []
-        self.phrases_cached: list[CacheUnit] = []
         self.simp_cached: list[CacheUnit] = []
+        self.phrases_cached: list[CacheUnit] = []
+        self.characters_cached: list[CacheUnit] = []
+        self.charset_cached: set[str] = set([])
         self.pinyin_cached: list[CacheUnit] = []
 
         master.title("虎码秃版加词器")
@@ -527,7 +533,7 @@ class App:
                 )
                 new_source = "tigress_simple"
             else:
-                in_phrases = False
+                is_handle = False
                 if new_code in self.code_dict:
                     for unit in self.code_dict[new_code]:
                         if new_word == unit["word"]:
@@ -539,13 +545,27 @@ class App:
                                         "weight": new_weight,
                                     }
                                 )
-                            in_phrases = True
+                                new_source = "tigress_phrases"
+                                is_handle = True
+                            elif unit["source"] == "tigress_characters":
+                                self.characters_cached.append(
+                                    {
+                                        "word": new_word,
+                                        "code": new_code,
+                                        "weight": new_weight,
+                                    }
+                                )
+                                new_source = "tigress_characters"
+                                is_handle = True
                             break
 
-                if not in_phrases:
+                if not is_handle:
                     self.extended_cached.append(
                         {"word": new_word, "code": new_code, "weight": new_weight}
                     )
+                    for ch in clean_word:
+                        if not self.get_range(ch):
+                            self.charset_cached.add(ch)
 
             if not close:
                 if new_code in self.code_dict:
@@ -891,6 +911,111 @@ class App:
                 f.write("\n" + input)
         logger.info("重写词组码表完成")
 
+    def handle_tigress_characters(self):
+        source_content: list[str] = []
+        characters_lines: list[str] = []
+        tigress_characters_columns_dict: Columns = {
+            "text": -1,
+            "code": -1,
+            "weight": -1,
+        }
+
+        lines = self.read_file(self.tigress_characters_file)
+        logger.debug("开始重写单字码表: {}", self.tigress_characters_file)
+        in_header = True
+        columns_scope = False
+        for line in lines:
+            item = line.strip()
+            if in_header:
+                source_content.append(line)
+                if item == "...":
+                    in_header = False
+                    continue
+
+                if item == "columns:":
+                    columns_scope = True
+                    continue
+
+                if columns_scope:
+                    if parse_columns(tigress_characters_columns_dict, item):
+                        format_str = get_format_str(tigress_characters_columns_dict)
+                        columns_scope = False
+            else:
+                fields = item.split("\t")
+                if len(fields) < 3:
+                    continue
+                word = fields[tigress_characters_columns_dict["text"]]
+                code = fields[tigress_characters_columns_dict["code"]]
+                weight = fields[tigress_characters_columns_dict["weight"]]
+
+                state = False
+                for cache_item in self.characters_cached:
+                    if cache_item["word"] == word and cache_item["code"] == code:
+                        input = format_str.format(
+                            text=word, code=code, weight=cache_item["weight"]
+                        )
+                        if len(fields) == 4:
+                            # ? 补全造词码部分
+                            input += "\t" + fields[3]
+                        characters_lines.append(input)
+                        self.characters_cached.remove(cache_item)
+                        state = True
+                        logger.info(
+                            "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                            word=word,
+                            code=code,
+                            old=weight,
+                            new=cache_item["weight"],
+                        )
+                if not state:
+                    input = format_str.format(text=word, code=code, weight=weight)
+                    if len(fields) == 4:
+                        # ? 补全造词码部分
+                        input += "\t" + fields[3]
+                    characters_lines.append(input)
+
+        if len(self.characters_cached) > 0:
+            for cache_item in self.characters_cached:
+                characters_lines.append(
+                    format_str.format(
+                        text=cache_item["word"],
+                        code=cache_item["code"],
+                        weight=cache_item["weight"],
+                    )
+                )
+
+        with io.open(self.tigress_phrases_file, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码单字码表\n\n")
+            for line in source_content:
+                f.write(line + "\n")
+            for line in characters_lines:
+                f.write("\n" + line)
+        logger.info("重写单字码表完成")
+
+    def patch_charset(self) -> None:
+        """处理常用字集码表"""
+        logger.debug("开始处理字集码表: {}", self.charset_file)
+        with io.open(self.charset_file, mode="a+", newline="\n") as f:
+            f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
+            content = f.read()
+
+            # 移动到文件末尾以准备写入
+            f.seek(0, 2)
+
+            # 检查最后一行是否以换行符结束
+            if not content.endswith("\n"):
+                f.write("\n")
+
+            for cache in self.charset_cached:
+                input = cache + "\tt"
+                f.write(input + "\n")
+                logger.info(
+                    "向码表文件 {table} 插入新行: {input}",
+                    table=self.charset_file,
+                    input=input,
+                )
+        logger.info("处理字集码表完成")
+
     def read_file(self, path: str) -> list[str]:
         """读取文件至列表，行尾不含换行符，自动过滤掉空行和以 `#` 开头的项
 
@@ -937,6 +1062,9 @@ class App:
         """
         write_state = False
 
+        if len(self.characters_cached) > 0:
+            self.handle_tigress_characters()
+            write_state = True
         if len(self.phrases_cached) > 0:
             self.handle_tigress_phrases()
             write_state = True
@@ -945,6 +1073,9 @@ class App:
             write_state = True
         if len(self.simp_cached) > 0:
             self.override_simp()
+            write_state = True
+        if len(self.charset_cached) > 0:
+            self.patch_charset()
             write_state = True
         if len(self.pinyin_cached) > 0:
             self.parse_pinyin(self.read_file(self.pinyin_file))

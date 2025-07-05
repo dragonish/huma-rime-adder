@@ -66,7 +66,6 @@ class App:
         self.phrases_cached: list[CacheUnit] = []
         self.simp_cached: list[CacheUnit] = []
         self.pinyin_cached: list[CacheUnit] = []
-        self.pinyin_set: set[str] = set([])
 
         master.title("虎码秃版加词器")
 
@@ -285,6 +284,7 @@ class App:
             lines (list[str]): 拼音码表行内容
         """
         logger.debug("开始解析和处理拼音码表")
+        pinyin_set: set[str] = set([])
         columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
         in_header = True
         columns_scope = False
@@ -310,10 +310,10 @@ class App:
                 word = fields[columns_dict["text"]]
 
                 if len(word) > 1:
-                    self.pinyin_set.add(word)
+                    pinyin_set.add(word)
 
         self.pinyin_cached = [
-            item for item in self.pinyin_cached if not item["word"] in self.pinyin_set
+            item for item in self.pinyin_cached if not item["word"] in pinyin_set
         ]
 
     def encode(self, _event=None) -> None:

@@ -9,7 +9,7 @@ import threading
 import tkinter as tk
 from typing import TypedDict, cast, Iterable
 from loguru import logger
-from pypinyin import lazy_pinyin
+from pypinyin import lazy_pinyin, Style
 
 
 class CodeUnit(TypedDict):
@@ -56,6 +56,9 @@ class App:
         self.charset_file = os.path.join(self.work_dir, "charset.dict.yaml")
         self.pinyin_file = os.path.join(self.work_dir, "pinyin.dict.yaml")
         self.core_file = os.path.join(self.work_dir, "charset.dict.yaml")
+        self.pinyin_opencc_file = os.path.join(
+            self.work_dir, "opencc/pinyin_phrases.txt"
+        )
 
         self.simple_dict: dict[str, str] = {}
         self.code_dict: dict[str, list[CodeUnit]] = {}
@@ -777,7 +780,7 @@ class App:
 
         columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
         lines = self.read_file(self.extended_file)
-        logger.debug("开始重写扩展码表: {}", self.extended_file)
+
         in_header = True
         columns_scope = False
         for line in lines:
@@ -829,6 +832,29 @@ class App:
                     "新增扩展词条: {word}\t{code}", word=item["word"], code=item["code"]
                 )
 
+            logger.debug("开始处理拼音滤镜文件: {}", self.pinyin_opencc_file)
+            with io.open(self.pinyin_opencc_file, mode="a+") as f:
+                for unit in self.extended_cached:
+                    word = unit["word"]
+                    py_list = lazy_pinyin(word, v_to_u=True, style=Style.TONE)
+                    code = "·".join(
+                        [
+                            p
+                            for p in py_list
+                            if "!@#$%^&*()-=_+,.！？￥、，。“”‘’\"':;<>《》—…：；（）『』「」〖〗~|·".count(
+                                p
+                            )
+                            == 0
+                        ]
+                    ).lower()
+                    input = word + "\t〔" + code + "〕\n"
+                    f.write(input)
+                    logger.info(
+                        "新增拼音滤镜词条: {word}\t{code}", word=word, code=code
+                    )
+                logger.info("处理拼音滤镜文件完成")
+
+        logger.debug("开始重写扩展码表: {}", self.extended_file)
         with io.open(self.extended_file, mode="w", newline="\n") as f:
             f.write("# encoding: utf-8\n# 虎码主码表\n\n")
             for line in source_content:

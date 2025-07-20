@@ -30,6 +30,11 @@ class CacheUnit(TypedDict):
     weight: int | str
 
 
+class EnglishUnit(TypedDict):
+    word: str
+    code: str
+
+
 class App:
     def __init__(
         self,
@@ -59,6 +64,7 @@ class App:
         self.pinyin_opencc_file = os.path.join(
             self.work_dir, "opencc/pinyin_phrases.txt"
         )
+        self.english_file = os.path.join(self.work_dir, "english.dict.yaml")
 
         self.simple_dict: dict[str, str] = {}
         self.code_dict: dict[str, list[CodeUnit]] = {}
@@ -68,6 +74,8 @@ class App:
             "",
             "!@#$%^&*()-=_+,.！？￥、，。“”‘’\"':;<>《》—…：；（）『』「」〖〗~|·",
         )
+        self.is_parse_english = False
+        self.english_dict: dict[str, list[str]] = {}
 
         self.extended_cached: list[CacheUnit] = []
         self.simp_cached: list[CacheUnit] = []
@@ -75,6 +83,7 @@ class App:
         self.characters_cached: list[CacheUnit] = []
         self.charset_cached: set[str] = set([])
         self.pinyin_cached: list[CacheUnit] = []
+        self.english_cached: list[EnglishUnit] = []
 
         master.title("虎码秃版加词器")
 
@@ -325,6 +334,34 @@ class App:
             item for item in self.pinyin_cached if not item["word"] in pinyin_set
         ]
 
+    def parse_english(self) -> None:
+        """解析英文码表内容为英文集合"""
+        if self.is_parse_english:
+            return
+        self.is_parse_english = True
+
+        logger.debug("开始解析和处理英文码表")
+        lines = self.read_file(self.english_file)
+        in_header = True
+        for line in lines:
+            item = line.strip()
+            if in_header:
+                if item == "...":
+                    in_header = False
+                    continue
+
+            else:
+                fields = item.split("\t")
+                if len(fields) < 2:
+                    continue
+                word = fields[0]
+                code = fields[1]
+
+                if code in self.english_dict:
+                    self.english_dict[code].append(word)
+                else:
+                    self.english_dict[code] = [word]
+
     def encode(self, _event=None) -> None:
         """编码词条
 
@@ -339,10 +376,18 @@ class App:
             self.status_var.set("请输入要添加的词条")
             return
 
+        is_english = False  # 是否为英文单词
+        if clean_word.isalpha():
+            is_english = True
+
         self.pinyin_weight_var.set("0")
         new_code = ""
 
-        if new_word_len == 1:
+        if is_english:
+            # 英文单词
+            new_code = clean_word
+            self.status_var.set("已编码此英文单词")
+        elif new_word_len == 1:
             # 单字
             new_code = self.get_code(clean_word, 4)
 
@@ -383,27 +428,42 @@ class App:
             else:
                 self.status_var.set("无法编码此多字词组，请自行输入编码")
 
-        if new_code and not new_code in self.code_dict:
+        if is_english:
+            self.new_weight_var.set("0")
+        elif new_code and not new_code in self.code_dict:
             self.new_weight_var.set("255")
         else:
             self.new_weight_var.set("0")
-        new_pinyin = self.get_pinyin(clean_word)
-        range_state = self.get_range(clean_word)
+
         self.new_code_var.set(new_code)
-        self.pinyin_code_var.set(new_pinyin)
-        self.set_listbox_by_code(new_code)
-        if range_state:
+        if is_english:
+            self.pinyin_code_var.set("")
+            self.set_english_listbox_by_code(new_code)
+        else:
+            new_pinyin = self.get_pinyin(clean_word)
+            range_state = self.get_range(clean_word)
+            self.pinyin_code_var.set(new_pinyin)
+            self.set_listbox_by_code(new_code)
+
+        if is_english:
+            self.range_status_var.set("")
+        elif range_state:
             self.range_status_var.set("常用")
         else:
             self.range_status_var.set("全集")
 
-        logger.debug(
-            "新词: {word} | 编码: {code} | 拼音: {pinyin} | 属于常用字集: {range}",
-            word=new_word,
-            code=new_code,
-            pinyin=new_pinyin,
-            range=range_state,
-        )
+        if is_english:
+            logger.debug(
+                "新英文单词: {word} | 编码: {code}", word=new_word, code=new_code
+            )
+        else:
+            logger.debug(
+                "新词: {word} | 编码: {code} | 拼音: {pinyin} | 属于常用字集: {range}",
+                word=new_word,
+                code=new_code,
+                pinyin=new_pinyin,
+                range=range_state,
+            )
 
     def query(self, _event=None) -> None:
         """查询当前编码的重码情况
@@ -499,6 +559,18 @@ class App:
         else:
             self.listbox.insert("end", "居然是零耶")
 
+    def set_english_listbox_by_code(self, code: str) -> None:
+        """设置英文重码列表的内容
+
+        Args:
+            code (str): 查询的编码
+        """
+        self.listbox.delete(0, "end")
+        self.parse_english()
+        if code in self.english_dict:
+            for item in self.english_dict[code]:
+                self.listbox.insert("end", f"{item}    {code}")
+
     def set_top_weight(self) -> None:
         """将权重值置顶"""
         code = self.new_code_var.get()
@@ -521,10 +593,18 @@ class App:
         new_word = self.new_word_var.get()
         clean_word = self.get_clean_word(new_word)
         new_code = self.new_code_var.get()
-        new_weight = str_to_int(self.new_weight_var.get())
-        new_source = "tigress"
 
-        if clean_word and new_code:
+        is_english = False  # 是否为英文单词
+        if clean_word.isalpha():
+            is_english = True
+
+        if is_english:
+            # 缓存至英文表中
+            self.english_cached.append({"word": new_word, "code": new_code})
+        elif clean_word and new_code:
+            new_weight = str_to_int(self.new_weight_var.get())
+            new_source = "tigress"
+
             is_simp = False  # 是否为简词
             if len(clean_word) > 1 and len(new_code) < 4:
                 is_simp = True
@@ -626,7 +706,7 @@ class App:
             self.listbox.delete(0, "end")
             self.new_weight_var.set("0")
             # ? 自动编码三简词
-            if len(clean_word) == 3 and len(new_code) == 4:
+            if not is_english and len(clean_word) == 3 and len(new_code) == 4:
                 three_code = new_code[:3]
                 self.new_code_var.set(three_code)
                 if not three_code in self.code_dict:
@@ -1016,6 +1096,72 @@ class App:
                 f.write("\n" + line)
         logger.info("重写单字码表完成")
 
+    def handle_engligh(self) -> None:
+        """处理英文词条"""
+        logger.debug("开始重写英文词条")
+        source_content: list[str] = []
+        english_list: list[EnglishUnit] = []
+        cache_list: list[EnglishUnit] = []
+
+        for item in self.english_cached:
+            word = item["word"]
+            temp_code = item["code"]
+            while True:
+                cache_list.append({"word": word, "code": temp_code})
+                new_code = temp_code[0] + temp_code[1:].lower()
+                if new_code == temp_code:
+                    new_code = temp_code.lower()
+                    if new_code == temp_code:
+                        break
+
+                temp_code = new_code
+
+        lines = self.read_file(self.english_file)
+        in_header = True
+        for line in lines:
+            item = line.strip()
+            if in_header:
+                source_content.append(line)
+                if item == "...":
+                    in_header = False
+                    continue
+            else:
+                fields = item.split("\t")
+                if len(fields) < 2:
+                    continue
+                word = fields[0]
+                code = fields[1]
+
+                state = False
+                for cache_item in cache_list:
+                    if cache_item["word"] == word and cache_item["code"] == code:
+                        english_list.append(cache_item)
+                        cache_list.remove(cache_item)
+                        state = True
+                        logger.info(
+                            "忽略 {word}({code})",
+                            word=word,
+                            code=code,
+                        )
+                if not state:
+                    english_list.append({"word": word, "code": code})
+
+        if len(cache_list) > 0:
+            for item in cache_list:
+                word = item["word"]
+                code = item["code"]
+                english_list.append({"word": word, "code": code})
+                logger.info("新增英文词条: {word}({code})", word=word, code=code)
+
+        with io.open(self.english_file, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 英文单词码表\n\n")
+            for line in source_content:
+                f.write(line + "\n")
+            for item in english_list:
+                input = f"{item["word"]}\t{item["code"]}"
+                f.write("\n" + input)
+        logger.info("重写英文单词码表完成")
+
     def patch_charset(self) -> None:
         """处理常用字集码表"""
         logger.debug("开始处理字集码表: {}", self.charset_file)
@@ -1105,6 +1251,9 @@ class App:
             if len(self.pinyin_cached) > 0:
                 if self.append_lines_to_file(self.pinyin_file, self.pinyin_cached):
                     write_state = True
+        if len(self.english_cached) > 0:
+            self.handle_engligh()
+            write_state = True
 
         return write_state
 

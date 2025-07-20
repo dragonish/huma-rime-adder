@@ -318,7 +318,7 @@ class App:
                     continue
                 word = fields[columns_dict["text"]]
 
-                if len(word) > 1:
+                if len(word) > 0:
                     pinyin_set.add(word)
 
         self.pinyin_cached = [

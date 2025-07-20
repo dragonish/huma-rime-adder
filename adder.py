@@ -4,6 +4,7 @@
 import os
 import io
 import sys
+import re
 import argparse
 import threading
 import tkinter as tk
@@ -376,9 +377,7 @@ class App:
             self.status_var.set("请输入要添加的词条")
             return
 
-        is_english = False  # 是否为英文单词
-        if clean_word.isalpha():
-            is_english = True
+        is_english = is_pure_english(clean_word)  # 是否为英文单词
 
         self.pinyin_weight_var.set("0")
         new_code = ""
@@ -594,9 +593,7 @@ class App:
         clean_word = self.get_clean_word(new_word)
         new_code = self.new_code_var.get()
 
-        is_english = False  # 是否为英文单词
-        if clean_word.isalpha():
-            is_english = True
+        is_english = is_pure_english(clean_word)  # 是否为英文单词
 
         if is_english:
             # 缓存至英文表中
@@ -1256,6 +1253,11 @@ class App:
             write_state = True
 
         return write_state
+
+
+def is_pure_english(text: str) -> bool:
+    """判断文本是否为纯英文"""
+    return bool(re.fullmatch(r"[A-Za-z]+", text))
 
 
 def str_to_int(input: str):

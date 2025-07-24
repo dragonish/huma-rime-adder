@@ -910,7 +910,7 @@ class App:
                 )
 
             logger.debug("开始处理拼音滤镜文件: {}", self.pinyin_opencc_file)
-            with io.open(self.pinyin_opencc_file, mode="a+") as f:
+            with io.open(self.pinyin_opencc_file, mode="a+", newline="\n") as f:
                 for unit in self.extended_cached:
                     word = unit["word"]
                     py_list = lazy_pinyin(word, v_to_u=True, style=Style.TONE)

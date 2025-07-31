@@ -73,7 +73,7 @@ class App:
         self.delete_chars_table = str.maketrans(
             "",
             "",
-            "!@#$%^&*()-=_+,.！？￥、，。“”‘’\"':;<>《》—…：；（）『』「」〖〗~|·",
+            "!@#$%^&*()-=_+,.！？￥、，。“”‘’\"':;<>《》—…：；（）『』「」〖〗~|· ",
         )
         self.is_parse_english = False
         self.english_dict: dict[str, list[str]] = {}

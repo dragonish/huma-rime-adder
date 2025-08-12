@@ -603,7 +603,7 @@ class App:
             new_source = "tigress"
 
             is_simp = False  # 是否为简词
-            if len(clean_word) > 1 and len(new_code) < 4:
+            if len(clean_word) > 2 and len(new_code) < 4:
                 is_simp = True
 
             if is_simp:

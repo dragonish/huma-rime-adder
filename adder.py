@@ -782,6 +782,10 @@ class App:
         """重写简词表文件"""
         source_content: list[str] = []
         simp_list: list[CacheUnit] = []
+        delete_set: set[str] = set()
+
+        for charset_cache in self.charset_cached:
+            delete_set.add(self.get_code(charset_cache, 3))
 
         columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
 
@@ -813,6 +817,11 @@ class App:
                 code = fields[columns_dict["code"]]
                 weight = fields[columns_dict["weight"]]
 
+                if code in delete_set:
+                    state = True
+                    logger.info("简词码 {code} 与新增常用字冲突，故删除")
+                    continue
+
                 state = False
                 for cache_item in self.simp_cached:
                     if cache_item["code"] == code:
@@ -831,11 +840,16 @@ class App:
         format_str = get_format_str(columns_dict)
 
         if len(self.simp_cached) > 0:
-            simp_list = simp_list + self.simp_cached
-            for item in self.simp_cached:
-                logger.info(
-                    "新增简词: {word}\t{code}", word=item["word"], code=item["code"]
-                )
+            for cache_item in self.simp_cached:
+                if cache_item["code"] in delete_set:
+                    logger.info("简词码 {code} 与新增常用字冲突，故跳过处理")
+                else:
+                    logger.info(
+                        "新增简词: {word}\t{code}",
+                        word=cache_item["word"],
+                        code=cache_item["code"],
+                    )
+                    simp_list.append(cache_item)
 
         with io.open(self.simp_file, mode="w", newline="\n") as f:
             f.write("# encoding: utf-8\n# 虎码简词码表\n\n")
@@ -1237,11 +1251,11 @@ class App:
         if len(self.extended_cached) > 0:
             self.override_extended()
             write_state = True
-        if len(self.simp_cached) > 0:
-            self.override_simp()
-            write_state = True
         if len(self.charset_cached) > 0:
             self.patch_charset()
+            write_state = True
+        if len(self.simp_cached) > 0 or len(self.charset_cached) > 0:
+            self.override_simp()
             write_state = True
         if len(self.pinyin_cached) > 0:
             self.parse_pinyin(self.read_file(self.pinyin_file))

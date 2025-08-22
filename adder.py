@@ -2287,6 +2287,9 @@ class AdderController(QObject):
         self._view.setEncodeInfo(info)
         if info["code"]:
             results = self._model.query(info["code"], info["isEnglish"])
+            if not info["isEnglish"] and len(results) > 0 and info["weight"] == 0:
+                newWeight = results[-1]["weight"] - 10
+                self._view.setWeight(newWeight if newWeight >= 0 else 0)
             self._view.setTableData(results)
             self._view.showMsg("编码成功")
         else:
@@ -2300,6 +2303,9 @@ class AdderController(QObject):
         self._view.setEncodeInfo(info)
         if info["code"]:
             results = self._model.query(info["code"], info["isEnglish"])
+            if not info["isEnglish"] and len(results) > 0 and info["weight"] == 0:
+                newWeight = results[-1]["weight"] - 10
+                self._view.setWeight(newWeight if newWeight >= 0 else 0)
             self._view.setTableData(results)
             self._view.showMsg("简码编码成功")
         else:

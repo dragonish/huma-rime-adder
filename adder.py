@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QStatusBar,
     QTableView,
@@ -39,7 +40,6 @@ APP_VERSION = "2.1.0"
 
 WINDOW_WIDTH = 520
 WINDOW_HEIGHT = 400
-INPUT_WIDTH = 120
 
 BUTTON_BLUE = """
     QPushButton { background-color: #1668dc; color: #ffffff; }
@@ -409,12 +409,12 @@ class NoFoucsButton(QPushButton):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
 
-class FixedWidthInput(QLineEdit):
-    """固定宽度输入框"""
+class CustomWidthInput(QLineEdit):
+    """自定义宽度输入框"""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.setFixedWidth(INPUT_WIDTH)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
 
 class OpenCCTableView(QTableView):
@@ -488,7 +488,7 @@ class AdderWindow(QMainWindow):
         wordLayout = QGridLayout()
 
         wordLayout.addWidget(QLabel("新词:"), 0, 0)
-        self._wordInput = FixedWidthInput()
+        self._wordInput = CustomWidthInput()
         wordLayout.addWidget(self._wordInput, 0, 1)
         self._rangeLabel = QLabel("")
         wordLayout.addWidget(self._rangeLabel, 0, 2)
@@ -504,7 +504,7 @@ class AdderWindow(QMainWindow):
         wordLayout.addWidget(self._clearButton, 0, 5)
 
         wordLayout.addWidget(QLabel("编码:"), 1, 0)
-        self._codeInput = FixedWidthInput()
+        self._codeInput = CustomWidthInput()
         wordLayout.addWidget(self._codeInput, 1, 1)
         self.queryButton = NoFoucsButton("查询")
         self._codeInput.returnPressed.connect(self.queryButton.click)
@@ -544,7 +544,7 @@ class AdderWindow(QMainWindow):
         nameLayout = QGridLayout()
 
         nameLayout.addWidget(QLabel("译名:"), 0, 0)
-        self._transNameInput = FixedWidthInput()
+        self._transNameInput = CustomWidthInput()
         nameLayout.addWidget(self._transNameInput, 0, 1)
         self.nameQueryButton = NoFoucsButton("查询")
         self._transNameInput.returnPressed.connect(self.nameQueryButton.click)
@@ -561,7 +561,7 @@ class AdderWindow(QMainWindow):
         nameLayout.addWidget(self._nameClearButton, 0, 5)
 
         nameLayout.addWidget(QLabel("名称:"), 1, 0)
-        self._oriNameInput = FixedWidthInput()
+        self._oriNameInput = CustomWidthInput()
         nameLayout.addWidget(self._oriNameInput, 1, 1)
         self._insertNameButton = NoFoucsButton("插入")
         self._oriNameInput.returnPressed.connect(self._insertNameButton.click)
@@ -585,7 +585,7 @@ class AdderWindow(QMainWindow):
         emojiLayout = QGridLayout()
 
         emojiLayout.addWidget(QLabel("文本:"), 0, 0)
-        self._emojiTextInput = FixedWidthInput()
+        self._emojiTextInput = CustomWidthInput()
         emojiLayout.addWidget(self._emojiTextInput, 0, 1)
         self.emojiQueryButton = NoFoucsButton("查询")
         self._emojiTextInput.returnPressed.connect(self.emojiQueryButton.click)
@@ -602,7 +602,7 @@ class AdderWindow(QMainWindow):
         emojiLayout.addWidget(self._emojiClearButton, 0, 5)
 
         emojiLayout.addWidget(QLabel("表情:"), 1, 0)
-        self._emojiInput = FixedWidthInput()
+        self._emojiInput = CustomWidthInput()
         emojiLayout.addWidget(self._emojiInput, 1, 1)
         self._insertEmojiButton = NoFoucsButton("插入")
         self._emojiInput.returnPressed.connect(self._insertEmojiButton.click)
@@ -626,7 +626,7 @@ class AdderWindow(QMainWindow):
         symbolsLayout = QGridLayout()
 
         symbolsLayout.addWidget(QLabel("编码:"), 0, 0)
-        self._symbolsCodeInput = FixedWidthInput()
+        self._symbolsCodeInput = CustomWidthInput()
         symbolsLayout.addWidget(self._symbolsCodeInput, 0, 1)
         self.symbolsQueryButton = NoFoucsButton("查询")
         self._symbolsCodeInput.returnPressed.connect(self.symbolsQueryButton.click)
@@ -643,7 +643,7 @@ class AdderWindow(QMainWindow):
         symbolsLayout.addWidget(self._symbolsClearButton, 0, 5)
 
         symbolsLayout.addWidget(QLabel("符号:"), 1, 0)
-        self._symbolsUnitInput = FixedWidthInput()
+        self._symbolsUnitInput = CustomWidthInput()
         symbolsLayout.addWidget(self._symbolsUnitInput, 1, 1)
         self._insertSymbolsButton = NoFoucsButton("插入")
         self._symbolsUnitInput.returnPressed.connect(self._insertSymbolsButton.click)
@@ -654,7 +654,7 @@ class AdderWindow(QMainWindow):
         symbolsLayout.addWidget(self._clearSymbolsUnitButton, 1, 3)
 
         symbolsLayout.addWidget(QLabel("注释:"), 2, 0)
-        self._symbolsCommentInput = FixedWidthInput()
+        self._symbolsCommentInput = CustomWidthInput()
         symbolsLayout.addWidget(self._symbolsCommentInput, 2, 1)
         self._clearSymbolsCommentButton = NoFoucsButton("清除")
         self._clearSymbolsCommentButton.clicked.connect(self._clearSymbolsComment)

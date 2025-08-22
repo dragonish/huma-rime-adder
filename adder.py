@@ -1,16 +1,65 @@
 #!/usr/bin/env python
 # coding: utf-8
 
+import sys
 import os
 import io
-import sys
 import re
 import argparse
-import threading
-import tkinter as tk
-from typing import TypedDict, cast, Iterable
+from typing import cast, Iterable, TypedDict
 from loguru import logger
 from pypinyin import lazy_pinyin, Style
+from PyQt6.QtCore import (
+    pyqtSignal,
+    QAbstractTableModel,
+    QByteArray,
+    QMimeData,
+    QModelIndex,
+    QObject,
+    Qt,
+)
+from PyQt6.QtGui import QCloseEvent, QShowEvent
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QGridLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMenu,
+    QPushButton,
+    QSpinBox,
+    QStatusBar,
+    QTableView,
+    QTabWidget,
+    QWidget,
+)
+
+APP_VERSION = "2.0.0"
+
+WINDOW_WIDTH = 520
+WINDOW_HEIGHT = 400
+INPUT_WIDTH = 120
+
+BUTTON_BLUE = """
+    QPushButton { background-color: #1668dc; color: #ffffff; }
+    QPushButton:hover { background-color: #3c89e8; }
+    """
+
+BUTTON_RED = """
+    QPushButton { background-color: #dc4446; color: #ffffff; }
+    QPushButton:hover { background-color: #e86e6b; }
+    """
+
+# ? 去除 Qt 的字体回退警告日志
+os.environ["QT_LOGGING_RULES"] = "qt.qpa.fonts=false"
+adderApp = QApplication([])
+
+
+class Columns(TypedDict):
+    text: int
+    code: int
+    weight: int
 
 
 class CodeUnit(TypedDict):
@@ -19,10 +68,16 @@ class CodeUnit(TypedDict):
     source: str
 
 
-class Columns(TypedDict):
-    text: int
-    code: int
+class CodeTableUnit(CodeUnit):
+    range: bool
+
+
+class EncodeResult(TypedDict):
+    cleanWord: str
+    isEnglish: bool
+    code: str
     weight: int
+    range: bool
 
 
 class CacheUnit(TypedDict):
@@ -36,321 +91,934 @@ class EnglishUnit(TypedDict):
     code: str
 
 
-class App:
+class TigressFiles(TypedDict):
+    tigressMain: str
+    tigressSimple: str
+    tigressPhrases: str
+    tigressCharacters: str
+    charset: str
+    pinyin: str
+    openccPinyin: str
+    english: str
+    name: str
+    emoji: str
+
+
+class ColumnsModel:
+    """码表列解析模型"""
+
+    def __init__(self) -> None:
+        self.dict: Columns = {"text": -1, "code": -1, "weight": -1}
+        self.str = ""
+        self.isCompleted = False
+        self._columnsScope = False
+
+    def _parseColumns(self, line: str) -> None:
+        """解析列配置
+
+        Args:
+            line (str): 行内容
+        """
+        if line.startswith("- text"):
+            self.dict["text"] = max(cast(Iterable[int], self.dict.values())) + 1
+        elif line.startswith("- code"):
+            self.dict["code"] = max(cast(Iterable[int], self.dict.values())) + 1
+        elif line.startswith("- weight"):
+            self.dict["weight"] = max(cast(Iterable[int], self.dict.values())) + 1
+
+        self._columnsScope = not (max(cast(Iterable[int], self.dict.values())) == 2)
+
+    def _setFormatStr(self) -> None:
+        """获取格式化字符串"""
+        inputList: list[str] = []
+        for i in range(3):
+            if self.dict["text"] == i:
+                inputList.append("{text}")
+            elif self.dict["code"] == i:
+                inputList.append("{code}")
+            elif self.dict["weight"] == i:
+                inputList.append("{weight}")
+        self.str = "\t".join(inputList)
+
+    def lineHandler(self, line: str) -> None:
+        """行处理器
+
+        Args:
+            line (str): 行内容
+        """
+        if line == "...":
+            self.isCompleted = True
+            self._setFormatStr()
+            return
+
+        if line == "columns:":
+            self._columnsScope = True
+            return
+
+        if self._columnsScope:
+            self._parseColumns(line)
+
+
+class WordTableModel(QAbstractTableModel):
+    """重码词条的表格模型"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._data: list[CodeTableUnit] = []
+
+    def _getColKey(self, index: QModelIndex):
+        colKey = "word"
+        match index.column():
+            case 0:
+                colKey = "word"
+            case 1:
+                colKey = "weight"
+            case 2:
+                colKey = "source"
+            case 3:
+                colKey = "range"
+        return colKey
+
+    def rowCount(self, parent=None) -> int:
+        return len(self._data)
+
+    def columnCount(self, parent=None) -> int:
+        return 4
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if role != Qt.ItemDataRole.DisplayRole:
+            return None
+        value = self._data[index.row()][self._getColKey(index)]
+        if isinstance(value, bool):
+            return "是" if value else "否"
+        return str(value)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+        if role != Qt.ItemDataRole.DisplayRole:
+            return None
+        if orientation == Qt.Orientation.Horizontal:
+            # 设置列标题
+            match section:
+                case 0:
+                    return "词条"
+                case 1:
+                    return "权重"
+                case 2:
+                    return "来源"
+                case 3:
+                    return "常用"
+        elif orientation == Qt.Orientation.Vertical:
+            return str(section + 1)
+        return None
+
+    def setData(self, index, value, role=Qt.ItemDataRole.DisplayRole):
+        if role == Qt.ItemDataRole.EditRole:
+            self._data[index.row()][self._getColKey(index)] = value
+            self.dataChanged.emit(index, index, [role])
+            return True
+        return False
+
+    def flags(self, index):
+        return Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled
+
+    def updateData(self, newData: list[CodeTableUnit]) -> None:
+        """更新数据
+
+        Args:
+            new_data (list[CodeTableUnit]): 新数据
+        """
+        self.beginResetModel()
+        self._data = newData
+        self.endResetModel()
+
+    def clearData(self) -> None:
+        """清空数据"""
+        self.beginResetModel()
+        self._data = []
+        self.endResetModel()
+
+
+class OpenCCTableModel(QAbstractTableModel):
+    """OpenCC 配置的表格模式"""
+
+    def __init__(self, colName: str) -> None:
+        super().__init__()
+        self._data: list[str] = []
+        self._colName = colName
+
+    def rowCount(self, parent=None) -> int:
+        return len(self._data)
+
+    def columnCount(self, parent=None) -> int:
+        return 1
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if role != Qt.ItemDataRole.DisplayRole:
+            return None
+        value = self._data[index.row()]
+        return re.sub(r"&nbsp;", " ", value)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
+        if role != Qt.ItemDataRole.DisplayRole:
+            return None
+        if orientation == Qt.Orientation.Horizontal:
+            # 设置列标题
+            match section:
+                case 0:
+                    return self._colName
+        elif orientation == Qt.Orientation.Vertical:
+            return str(section + 1)
+        return None
+
+    def setData(self, index, value, role=Qt.ItemDataRole.DisplayRole):
+        if role == Qt.ItemDataRole.EditRole:
+            self._data[index.row()] = value
+            self.dataChanged.emit(index, index, [role])
+            return True
+        return False
+
+    def insertRows(self, row, count, parent=QModelIndex()):
+        if row < 0 or row > self.rowCount() or count < 1:
+            return False
+        self.beginInsertRows(parent, row, row + count - 1)
+        for i in range(count):
+            self._data.insert(row, "")
+        self.endInsertRows()
+        return True
+
+    def flags(self, index):
+        defaultFlags = super().flags(index)
+        if index.isValid():
+            return (
+                defaultFlags
+                | Qt.ItemFlag.ItemIsDragEnabled
+                | Qt.ItemFlag.ItemIsDropEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsEnabled
+            )
+        return defaultFlags | Qt.ItemFlag.ItemIsDropEnabled
+
+    def supportedDropActions(self):
+        return Qt.DropAction.MoveAction
+
+    def canDropMimeData(self, data, action, row, column, parent):
+        return True
+
+    def mimeTypes(self):
+        return ["application/x-myapp-row"]
+
+    def mimeData(self, indexes):
+        mimeData = QMimeData()
+        encodedData = QByteArray()
+        rows = sorted(set(index.row() for index in indexes))
+        # 传输被拖动行的行号
+        encodedData.append(",".join(str(r) for r in rows).encode())
+        mimeData.setData("application/x-myapp-row", encodedData)
+        return mimeData
+
+    def dropMimeData(self, mimeData, action, row, column, parent):
+        if action == Qt.DropAction.IgnoreAction:
+            return False
+        if not mimeData.hasFormat("application/x-myapp-row"):
+            return False
+
+        if row == -1:
+            if parent.isValid():
+                row = parent.row()  # 拖动至行条目内部时，视为移动至其上方
+            else:
+                return False
+
+        encodedData = mimeData.data("application/x-myapp-row")
+        rowsStr = bytes(encodedData).decode()
+        rows = list(map(int, rowsStr.split(",")))
+
+        # 取所有源行的数据
+        movingRws = [self._data[r] for r in rows]
+
+        # 删除旧行，从后往前
+        for r in sorted(rows, reverse=True):
+            self.beginRemoveRows(QModelIndex(), r, r)
+            del self._data[r]
+            self.endRemoveRows()
+
+        # 计算插入位置，如果移除行在目标行前，需相应调整目标行索引
+        offset = sum(1 for r in rows if r < row)
+        insertRow = row - offset
+        if insertRow < 0:
+            insertRow = 0
+
+        # 插入新行
+        for i, row_data in enumerate(movingRws):
+            self.beginInsertRows(QModelIndex(), insertRow + i, insertRow + i)
+            self._data.insert(insertRow + i, row_data)
+            self.endInsertRows()
+        return True
+
+    def updateData(self, newData: list[str]) -> None:
+        """更新数据
+
+        Args:
+            new_data (list[str]): 新数据
+        """
+        self.beginResetModel()
+        self._data = newData
+        self.endResetModel()
+
+    def clearData(self) -> None:
+        """清空数据"""
+        self.beginResetModel()
+        self._data = []
+        self.endResetModel()
+
+    def appendRow(self, strData: str):
+        """在末尾插入数据"""
+        row = self.rowCount()
+        if not self.insertRows(row, 1):
+            return False
+        self._data[row] = strData
+        index = self.index(row, 0)
+        self.dataChanged.emit(index, index, [Qt.ItemDataRole.DisplayRole])
+        return True
+
+    def removeRow(self, row, parent=QModelIndex()):
+        """删除行数据"""
+        self.beginRemoveRows(parent, row, row)
+        del self._data[row]
+        self.endRemoveRows()
+        return True
+
+    def getData(self):
+        """获取数据"""
+        return self._data
+
+
+class NoFoucsButton(QPushButton):
+    """无焦点按钮"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+
+class FixedWidthInput(QLineEdit):
+    """固定宽度输入框"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setFixedWidth(INPUT_WIDTH)
+
+
+class OpenCCTableView(QTableView):
+    """OpenCC 配置的表格视图"""
+
+    def __init__(self, model: OpenCCTableModel) -> None:
+        super().__init__()
+        self._model = model
+
+        self.setModel(model)
+        self._custom()
+
+    def _custom(self) -> None:
+        """自定义视图显示和实现元素拖动"""
+        self.setColumnWidth(0, 400)
+
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropOverwriteMode(False)
+        self.setDragDropMode(
+            QAbstractItemView.DragDropMode.InternalMove
+        )  # 允许内部移动
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+
+        # 设置视图支持右键菜单
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._openMenu)
+
+    def _openMenu(self, pos):
+        """右键菜单"""
+        index = self.indexAt(pos)
+        if not index.isValid():
+            return
+
+        viewport = self.viewport()
+        if viewport:
+            menu = QMenu()
+            deleteAction = menu.addAction("删除行")
+
+            row = index.row()
+            action = menu.exec(viewport.mapToGlobal(pos))
+
+            match action:
+                case deleteAction:
+                    self._model.removeRow(row)
+
+
+class AdderWindow(QMainWindow):
+    """加词器主窗口"""
+
+    closeSignal = pyqtSignal()  # 关闭信号
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("猛击虎码加词器")
+        self.setFixedSize(WINDOW_WIDTH, WINDOW_HEIGHT)
+        self._tabWidget = QTabWidget(self)
+        self.setCentralWidget(self._tabWidget)
+        self._createWordTab()
+        self._createNameTab()
+        self._createEmojiTab()
+        self._createStatusBar()
+
+    def _createWordTab(self):
+        """创建词条标签页"""
+        wordWindow = QWidget(self)
+        wordLayout = QGridLayout()
+
+        wordLayout.addWidget(QLabel("新词:"), 0, 0)
+        self._wordInput = FixedWidthInput()
+        wordLayout.addWidget(self._wordInput, 0, 1)
+        self._rangeLabel = QLabel("")
+        wordLayout.addWidget(self._rangeLabel, 0, 2)
+        self.encodeButton = NoFoucsButton("编码")
+        self._wordInput.returnPressed.connect(self.encodeButton.click)
+        wordLayout.addWidget(self.encodeButton, 0, 3)
+        self.addButton = NoFoucsButton("添加")
+        self.addButton.setStyleSheet(BUTTON_BLUE)
+        wordLayout.addWidget(self.addButton, 0, 4)
+        self._clearButton = NoFoucsButton("清空")
+        self._clearButton.setStyleSheet(BUTTON_RED)
+        self._clearButton.clicked.connect(self.clear)
+        wordLayout.addWidget(self._clearButton, 0, 5)
+
+        wordLayout.addWidget(QLabel("编码:"), 1, 0)
+        self._codeInput = FixedWidthInput()
+        wordLayout.addWidget(self._codeInput, 1, 1)
+        self.queryButton = NoFoucsButton("查询")
+        self._codeInput.returnPressed.connect(self.queryButton.click)
+        wordLayout.addWidget(self.queryButton, 1, 2)
+        self.simpleButton = NoFoucsButton("简码")
+        wordLayout.addWidget(self.simpleButton, 1, 3)
+
+        wordLayout.addWidget(QLabel("权重:"), 2, 0)
+        self._weightInput = QSpinBox()
+        self._weightInput.setMaximum(268435455)
+        wordLayout.addWidget(self._weightInput, 2, 1)
+        self.topButton = NoFoucsButton("置顶")
+        wordLayout.addWidget(self.topButton, 2, 2)
+        self._zeroButton = NoFoucsButton("清零")
+        self._zeroButton.clicked.connect(self._clearWeight)
+        wordLayout.addWidget(self._zeroButton, 2, 3)
+        self.maxButton = NoFoucsButton("最大")
+        wordLayout.addWidget(self.maxButton, 2, 4)
+        self.minButton = NoFoucsButton("最小")
+        wordLayout.addWidget(self.minButton, 2, 5)
+
+        wordLayout.addWidget(QLabel("重码:"), 3, 0)
+        wordTableView = QTableView()
+        self._wordTableModel = WordTableModel()
+        wordTableView.setModel(self._wordTableModel)
+        wordTableView.setColumnWidth(0, 150)
+        wordTableView.setColumnWidth(2, 135)
+        wordTableView.setColumnWidth(3, 40)
+        wordLayout.addWidget(wordTableView, 3, 1, 1, 6)
+
+        wordWindow.setLayout(wordLayout)
+        self._tabWidget.addTab(wordWindow, "词条")
+
+    def _createNameTab(self):
+        """创建原名标签页"""
+        nameWindow = QWidget(self)
+        nameLayout = QGridLayout()
+
+        nameLayout.addWidget(QLabel("译名:"), 0, 0)
+        self._transNameInput = FixedWidthInput()
+        nameLayout.addWidget(self._transNameInput, 0, 1)
+        self.nameQueryButton = NoFoucsButton("查询")
+        self._transNameInput.returnPressed.connect(self.nameQueryButton.click)
+        nameLayout.addWidget(self.nameQueryButton, 0, 2)
+        self._clearTransNameButton = NoFoucsButton("清除")
+        self._clearTransNameButton.clicked.connect(self._clearTransName)
+        nameLayout.addWidget(self._clearTransNameButton, 0, 3)
+        self.nameDoneButton = NoFoucsButton("完成")
+        self.nameDoneButton.setStyleSheet(BUTTON_BLUE)
+        nameLayout.addWidget(self.nameDoneButton, 0, 4)
+        self._nameClearButton = NoFoucsButton("清空")
+        self._nameClearButton.setStyleSheet(BUTTON_RED)
+        self._nameClearButton.clicked.connect(self.clearName)
+        nameLayout.addWidget(self._nameClearButton, 0, 5)
+
+        nameLayout.addWidget(QLabel("名称:"), 1, 0)
+        self._oriNameInput = FixedWidthInput()
+        nameLayout.addWidget(self._oriNameInput, 1, 1)
+        self._insertNameButton = NoFoucsButton("插入")
+        self._oriNameInput.returnPressed.connect(self._insertNameButton.click)
+        self._insertNameButton.clicked.connect(self._insertName)
+        nameLayout.addWidget(self._insertNameButton, 1, 2)
+        self._clearOriNameButton = NoFoucsButton("清除")
+        self._clearOriNameButton.clicked.connect(self._clearOriName)
+        nameLayout.addWidget(self._clearOriNameButton, 1, 3)
+
+        nameLayout.addWidget(QLabel("原名:"), 2, 0)
+        self._nameTableModel = OpenCCTableModel("原名")
+        nameTableView = OpenCCTableView(self._nameTableModel)
+        nameLayout.addWidget(nameTableView, 2, 1, 1, 6)
+
+        nameWindow.setLayout(nameLayout)
+        self._tabWidget.addTab(nameWindow, "原名")
+
+    def _createEmojiTab(self):
+        """创建 Emoji 标签页"""
+        emojiWindow = QWidget(self)
+        emojiLayout = QGridLayout()
+
+        emojiLayout.addWidget(QLabel("文本:"), 0, 0)
+        self._emojiTextInput = FixedWidthInput()
+        emojiLayout.addWidget(self._emojiTextInput, 0, 1)
+        self.emojiQueryButton = NoFoucsButton("查询")
+        self._emojiTextInput.returnPressed.connect(self.emojiQueryButton.click)
+        emojiLayout.addWidget(self.emojiQueryButton, 0, 2)
+        self._clearEmojiTextButton = NoFoucsButton("清除")
+        self._clearEmojiTextButton.clicked.connect(self._clearEmojiText)
+        emojiLayout.addWidget(self._clearEmojiTextButton, 0, 3)
+        self.emojiDoneButton = NoFoucsButton("完成")
+        self.emojiDoneButton.setStyleSheet(BUTTON_BLUE)
+        emojiLayout.addWidget(self.emojiDoneButton, 0, 4)
+        self._emojiClearButton = NoFoucsButton("清空")
+        self._emojiClearButton.setStyleSheet(BUTTON_RED)
+        self._emojiClearButton.clicked.connect(self.clearEmoji)
+        emojiLayout.addWidget(self._emojiClearButton, 0, 5)
+
+        emojiLayout.addWidget(QLabel("表情:"), 1, 0)
+        self._emojiInput = FixedWidthInput()
+        emojiLayout.addWidget(self._emojiInput, 1, 1)
+        self._insertEmojiButton = NoFoucsButton("插入")
+        self._emojiInput.returnPressed.connect(self._insertEmojiButton.click)
+        self._insertEmojiButton.clicked.connect(self._insertEmoji)
+        emojiLayout.addWidget(self._insertEmojiButton, 1, 2)
+        self._clearEmojiButton = NoFoucsButton("清除")
+        self._clearEmojiButton.clicked.connect(self._clearEmoji)
+        emojiLayout.addWidget(self._clearEmojiButton, 1, 3)
+
+        emojiLayout.addWidget(QLabel("列表:"), 2, 0)
+        self._emojiTableModel = OpenCCTableModel("表情")
+        emojiTableView = OpenCCTableView(self._emojiTableModel)
+        emojiLayout.addWidget(emojiTableView, 2, 1, 1, 6)
+
+        emojiWindow.setLayout(emojiLayout)
+        self._tabWidget.addTab(emojiWindow, "表情")
+
+    def _createStatusBar(self):
+        self._status = QStatusBar()
+        self._status.setSizeGripEnabled(False)
+        self._status.showMessage("等待操作中...")
+        self.setStatusBar(self._status)
+
+    def showEvent(self, event: QShowEvent):
+        """重写窗口显示事件"""
+        super().showEvent(event)
+        # 使输入框在窗口显示后获得焦点
+        self._wordInput.setFocus()
+
+    def closeEvent(self, event: QCloseEvent):
+        """重写窗口关闭事件，以处理文件写入和退出状态码
+
+        Args:
+            event (QCloseEvent): 事件
+        """
+        super().closeEvent(event)
+        self.closeSignal.emit()  # 触发关闭信号
+
+    def _clearWeight(self) -> None:
+        """清零权重值"""
+        self._weightInput.setValue(0)
+
+    def _clearTransName(self) -> None:
+        """清除译名"""
+        self._transNameInput.clear()
+
+    def _insertName(self) -> None:
+        """插入原名"""
+        name = self._oriNameInput.text().strip()
+        if name:
+            self._nameTableModel.appendRow(name)
+            self._oriNameInput.clear()
+            self.showMsg("已插入原名")
+        else:
+            self.showMsg("原名为空，请检查输入")
+
+    def _insertEmoji(self) -> None:
+        """插入表情"""
+        emoji = self._emojiInput.text().strip()
+        if emoji:
+            self._emojiTableModel.appendRow(emoji)
+            self._emojiInput.clear()
+            self.showMsg("已插入表情")
+        else:
+            self.showMsg("表情为空，请检查输入")
+
+    def _clearEmoji(self) -> None:
+        """清除表情输入框"""
+        self._emojiInput.clear()
+
+    def _clearOriName(self) -> None:
+        """清除原名输入框"""
+        self._oriNameInput.clear()
+
+    def _clearEmojiText(self) -> None:
+        """清除表情文本框内容"""
+        self._emojiTextInput.clear()
+
+    def showMsg(self, msg: str) -> None:
+        """设置状态栏内容"""
+        self._status.showMessage(msg)
+
+    def clear(self) -> None:
+        """清空所有输入"""
+        self._wordInput.clear()
+        self._codeInput.clear()
+        self._weightInput.setValue(0)
+        self._wordTableModel.clearData()
+        self._rangeLabel.setText("")
+
+    def clearName(self) -> None:
+        """清空所有名称输入"""
+        self._transNameInput.clear()
+        self._oriNameInput.clear()
+        self._nameTableModel.clearData()
+
+    def clearEmoji(self) -> None:
+        """清空所有表情输入"""
+        self._emojiTextInput.clear()
+        self._emojiInput.clear()
+        self._emojiTableModel.clearData()
+
+    def getWord(self) -> str:
+        """获取词条"""
+        return self._wordInput.text().strip()
+
+    def getCode(self) -> str:
+        """获取编码"""
+        return self._codeInput.text().strip()
+
+    def getWeight(self) -> int:
+        """获取权重"""
+        return self._weightInput.value()
+
+    def setWeight(self, weight: int) -> None:
+        """设置权重值"""
+        return self._weightInput.setValue(weight)
+
+    def setEncodeInfo(self, info: EncodeResult) -> None:
+        """设置编码信息"""
+        self._codeInput.setText(info["code"])
+        self._weightInput.setValue(info["weight"])
+        if info["isEnglish"]:
+            self._rangeLabel.setText("英文")
+        else:
+            if info["range"]:
+                self._rangeLabel.setText("常用")
+            else:
+                self._rangeLabel.setText("全集")
+
+    def setTableData(self, data: list[CodeTableUnit]) -> None:
+        """设置重码列表数据"""
+        self._wordTableModel.updateData(data)
+
+    def getTransName(self) -> str:
+        """获取译名"""
+        return self._transNameInput.text().strip()
+
+    def setNameTableData(self, data: list[str]) -> None:
+        """设置原名列表数据"""
+        self._nameTableModel.updateData(data)
+
+    def getNameTableData(self) -> list[str]:
+        """获取原名列表数据"""
+        return self._nameTableModel.getData()
+
+    def getEmojiText(self) -> str:
+        """获取表情文本"""
+        return self._emojiTextInput.text().strip()
+
+    def setEmojiTableData(self, data: list[str]) -> None:
+        """设置表情列表数据"""
+        self._emojiTableModel.updateData(data)
+
+    def getEmojiTableData(self) -> list[str]:
+        """获取表情列表数据"""
+        return self._emojiTableModel.getData()
+
+
+class CalcModel:
+    """计算模型"""
+
     def __init__(
         self,
-        master: tk.Tk,
-        work_dir: str,
+        workDir: str,
+        tigressFiles: TigressFiles,
     ) -> None:
         """构造器
 
         Args:
-            master (tk.Tk): Tkinter 窗口对象
-            work_dir (str): 工作目录
+            workDir (str): 工作目录
+            tigressFiles(TigressFiles): 码表文件路径对象
         """
-        self.master = master
-        self.work_dir = work_dir
+        self._workDir = workDir
 
-        self.extended_file = os.path.join(self.work_dir, "tigress.dict.yaml")
-        self.simp_file = os.path.join(self.work_dir, "tigress_simple.dict.yaml")
-        self.tigress_phrases_file = os.path.join(
-            self.work_dir, "tigress_phrases.dict.yaml"
-        )
-        self.tigress_characters_file = os.path.join(
-            self.work_dir, "tigress_characters.dict.yaml"
-        )
-        self.charset_file = os.path.join(self.work_dir, "charset.dict.yaml")
-        self.pinyin_file = os.path.join(self.work_dir, "pinyin.dict.yaml")
-        self.core_file = os.path.join(self.work_dir, "charset.dict.yaml")
-        self.pinyin_opencc_file = os.path.join(
-            self.work_dir, "opencc/pinyin_phrases.txt"
-        )
-        self.english_file = os.path.join(self.work_dir, "english.dict.yaml")
+        self._mainSourceName = getTableSource(
+            tigressFiles["tigressMain"]
+        )  # 主码表源名称
+        self._simpleSourceName = getTableSource(
+            tigressFiles["tigressSimple"]
+        )  # 简词表源名称
+        self._phrasesSourceName = getTableSource(
+            tigressFiles["tigressPhrases"]
+        )  # 词组表源名称
+        self._charactersSourceName = getTableSource(
+            tigressFiles["tigressCharacters"]
+        )  # 单字表源名称
 
-        self.simple_dict: dict[str, str] = {}
-        self.code_dict: dict[str, list[CodeUnit]] = {}
-        self.core_set: set[str] = set()
-        self.delete_chars_table = str.maketrans(
+        self._tigressFiles = cast(
+            TigressFiles,
+            {
+                key: os.path.join(self._workDir, str(value))
+                for key, value in tigressFiles.items()
+            },
+        )
+
+        self._characterDict: dict[str, str] = {}  # 单字字典
+        self._codeDict: dict[str, list[CodeUnit]] = {}  # 编码字典
+        self._englishDict: dict[str, list[str]] = {}  # 英文字典
+        self._charset: set[str] = set()  # 字集集合
+        self._nameDict: dict[str, list[str]] = {}  # 原名字典
+        self._emojiDict: dict[str, list[str]] = {}  # 表情字典
+
+        self._isParseTigress = False  # 是否已解析虎码码表
+        self._isParseEnglish = False  # 是否已解析英文码表
+        self._isParseName = False  # 是否已解析原名码表
+        self._isParseEmoji = False  # 是否已解析表情码表
+
+        self._tigressCached: list[CacheUnit] = []  # 虎码词条缓存
+        self._simpleCached: list[CacheUnit] = []  # 简码缓存
+        self._phrasesCached: list[CacheUnit] = []  # 词组缓存
+        self._charactersCached: list[CacheUnit] = []  # 单字缓存
+        self._englishCached: list[EnglishUnit] = []  # 英文缓存
+        self._charsetCached: set[str] = set()  # 字集缓存
+        self._nameCached: dict[str, list[str]] = {}  # 原名缓存
+        self._emojiCached: dict[str, list[str]] = {}  # 表情缓存
+
+        self._deleteCharsTable = str.maketrans(
             "",
             "",
             "!@#$%^&*()-=_+,.！？￥、，。“”‘’\"':;<>《》—…：；（）『』「」〖〗~|· ",
         )
-        self.is_parse_english = False
-        self.english_dict: dict[str, list[str]] = {}
 
-        self.extended_cached: list[CacheUnit] = []
-        self.simp_cached: list[CacheUnit] = []
-        self.phrases_cached: list[CacheUnit] = []
-        self.characters_cached: list[CacheUnit] = []
-        self.charset_cached: set[str] = set([])
-        self.pinyin_cached: list[CacheUnit] = []
-        self.english_cached: list[EnglishUnit] = []
+    def _parseMain(self) -> None:
+        """解析虎码主码表内容"""
+        if self._isParseTigress:
+            return
+        self._isParseTigress = True
 
-        master.title("虎码秃版加词器")
+        mainTableFile = self._tigressFiles["tigressMain"]
+        logger.info("开始读取主码表: {}", mainTableFile)
 
-        # 主框架
-        main_frame = tk.Frame(master)
-        main_frame.pack(padx=5, pady=5)
-
-        # 创建标签和输入框
-        tk.Label(main_frame, text="新词:").grid(row=0, column=0)
-        self.new_word_var = tk.StringVar()
-        word_frame = tk.Frame(main_frame)
-        word_frame.grid(row=0, column=1)
-        new_word_entry = tk.Entry(word_frame, width=15, textvariable=self.new_word_var)
-        new_word_entry.grid(row=0, column=1, padx=2)
-        new_word_entry.bind("<Return>", self.encode)
-        new_word_entry.focus_set()
-        tk.Button(word_frame, text="编码", command=self.encode).grid(
-            row=0, column=2, padx=2
-        )
-
-        # 字集范围状态展示
-        self.range_status_var = tk.StringVar()
-        tk.Label(main_frame, textvariable=self.range_status_var).grid(row=0, column=2)
-
-        button_frame = tk.Frame(main_frame)
-        button_frame.grid(row=0, column=3)
-        tk.Button(button_frame, text="仅添加", command=lambda: self.add(False)).grid(
-            row=0, column=1, padx=15
-        )
-        tk.Button(button_frame, text="添加", command=lambda: self.add(True)).grid(
-            row=0, column=2, padx=15
-        )
-
-        tk.Label(main_frame, text="编码:").grid(row=1, column=0)
-        code_frame = tk.Frame(main_frame)
-        code_frame.grid(row=1, column=1)
-        self.new_code_var = tk.StringVar()
-        new_code_entry = tk.Entry(code_frame, width=15, textvariable=self.new_code_var)
-        new_code_entry.grid(row=0, column=0, padx=2)
-        new_code_entry.bind("<Return>", self.query)
-        tk.Button(code_frame, text="查询", command=self.query).grid(
-            row=0, column=1, padx=2
-        )
-
-        tk.Label(main_frame, text="权重:").grid(row=1, column=2)
-        weight_frame = tk.Frame(main_frame)
-        weight_frame.grid(row=1, column=3)
-        self.new_weight_var = tk.StringVar(value="0")
-        tk.Entry(weight_frame, width=10, textvariable=self.new_weight_var).grid(
-            row=0, column=0, padx=2
-        )
-        tk.Button(weight_frame, text="置顶", command=self.set_top_weight).grid(
-            row=0, column=1, padx=2
-        )
-        tk.Button(
-            weight_frame, text="清零", command=lambda: self.new_weight_var.set("0")
-        ).grid(row=0, column=2, padx=2)
-
-        tk.Label(main_frame, text="拼音:").grid(row=2, column=0)
-        self.pinyin_code_var = tk.StringVar()
-        tk.Entry(main_frame, textvariable=self.pinyin_code_var).grid(
-            row=2, column=1, sticky="ew"
-        )
-
-        tk.Label(main_frame, text="权重:").grid(row=2, column=2)
-        pinyin_weight_frame = tk.Frame(main_frame)
-        pinyin_weight_frame.grid(row=2, column=3)
-        self.pinyin_weight_var = tk.StringVar(value="0")
-        tk.Entry(
-            pinyin_weight_frame, width=10, textvariable=self.pinyin_weight_var
-        ).grid(row=0, column=0, padx=2)
-        tk.Button(
-            pinyin_weight_frame,
-            text="置顶",
-            command=lambda: self.pinyin_weight_var.set("1000000"),
-        ).grid(row=0, column=1, padx=2)
-        tk.Button(
-            pinyin_weight_frame,
-            text="清零",
-            command=lambda: self.pinyin_weight_var.set("0"),
-        ).grid(row=0, column=2, padx=2)
-
-        tk.Label(main_frame, text="重码:").grid(row=3, column=0)
-        self.listbox = tk.Listbox(main_frame)
-        self.listbox.grid(row=3, column=1, columnspan=3, sticky="ew")
-        self.listbox.bind("<Double-Button-1>", self.copy_to_clipboard)
-
-        # 底部框架
-        bottom_frame = tk.Frame(master)
-        bottom_frame.pack(side=tk.BOTTOM, fill=tk.X)
-
-        # 状态栏
-        self.status_var = tk.StringVar(value="解析码表中")
-        status_bar = tk.Label(
-            bottom_frame,
-            textvariable=self.status_var,
-            bd=1,
-            relief=tk.SUNKEN,
-            anchor="w",
-        )
-        status_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        # 使用 after 方法延迟启动解析任务
-        master.after(100, self.start_parsing)
-
-    def start_parsing(self):
-        """启动解析任务"""
-        thread1 = threading.Thread(target=self.parse_huma)
-        thread1.start()
-        self.check_threads(thread1)
-
-    def check_threads(self, thread1: threading.Thread):
-        """检查线程状态
-
-        Args:
-            thread1 (threading.Thread): 线程
-        """
-        if thread1.is_alive():
-            # 使用 after 检查线程状态
-            self.master.after(100, lambda: self.check_threads(thread1))
-        else:
-            # 设置状态信息
-            self.status_var.set("解析码表完毕，等待操作中")
-
-    def parse_huma(self) -> None:
-        """解析虎码码表内容为编码字典"""
-        logger.debug("开始解析虎码码表")
         # 读取所导入的其他码表名称
-        extended_lines = self.read_file(self.extended_file)
-        import_tables: list[str] = []
-        in_scope = False
-        for line in extended_lines:
+        readLines = readFile(mainTableFile)
+        importTables: list[str] = []
+        inScope = False
+        for line in readLines:
             item = line.strip()
-            if in_scope:
+            if inScope:
                 if item.startswith("- "):
                     names = item.split(" ")
-                    import_tables.append(names[1])
+                    importTables.append(names[1])
                 else:
-                    in_scope = False
+                    inScope = False
                     break
             elif item.startswith("import_tables:"):
-                in_scope = True
+                inScope = True
 
         logger.info(
             "读取到 {size} 个其他码表名称，分别为: {name}",
-            size=len(import_tables),
-            name=" ".join(import_tables),
+            size=len(importTables),
+            name=" ".join(importTables),
         )
 
         # 解析所导入的其他码表文件
-        for table in import_tables:
-            table_file = os.path.join(self.work_dir, table + ".dict.yaml")
-            if os.path.exists(table_file):
-                parse_lines(
-                    self.simple_dict, self.code_dict, self.read_file(table_file), table
-                )
-                logger.info("解析码表文件： {}", table_file)
+        for tableName in importTables:
+            tableFile = os.path.join(self._workDir, tableName + ".dict.yaml")
+            if os.path.exists(tableFile):
+                logger.info("解析码表文件： {}", tableFile)
+                self._parseTigress(readFile(tableFile), tableName)
             else:
-                logger.warning("没有找到码表文件: {}", table_file)
+                logger.warning("没有找到码表文件: {}", tableFile)
 
-        # 解析用户扩展码表文件
-        parse_lines(
-            self.simple_dict,
-            self.code_dict,
-            extended_lines,
-            "tigress",
-        )
-        logger.info("解析用户扩展码表文件: {}", self.extended_file)
+        # 解析主码表文件
+        self._parseTigress(readLines, self._mainSourceName)
+        logger.info("解析主码表文件: {}", mainTableFile)
 
         logger.info(
-            "解析完毕，读取到 {simple} 个单字，读取到 {code} 组编码",
-            simple=len(self.simple_dict),
-            code=len(self.code_dict),
+            "解析完毕，读取到 {character} 个单字，读取到 {code} 组编码",
+            character=len(self._characterDict),
+            code=len(self._codeDict),
         )
 
         # ? 补充字母表，以支持编码包含字母的词条
         letters = "abcdefghijklmnopqrstuvwxyz"
         for ch in letters:
-            self.simple_dict[ch] = ch
-            self.simple_dict[ch.upper()] = ch
+            self._characterDict[ch] = ch
+            self._characterDict[ch.upper()] = ch
 
         # 解析字集码表
-        self.parse_core()
+        self._parseCharset()
 
-    def parse_core(self) -> None:
+    def _parseTigress(
+        self,
+        lines: list[str],
+        tableName: str,
+    ) -> None:
+        """解析行内容列表为码表字典
+
+        Args:
+            lines (list[str]): 行内容列表
+            tableName (str): 码表名称
+        """
+        columns = ColumnsModel()
+        for line in lines:
+            item = line.strip()
+            if not columns.isCompleted:
+                columns.lineHandler(item)
+                continue
+
+            fields = item.split("\t")
+            if len(fields) < 3:
+                continue
+            word = fields[columns.dict["text"]]
+            code = fields[columns.dict["code"]]
+            weight = strToInt(fields[columns.dict["weight"]])
+
+            # 处理单字字典
+            if len(word) == 1:
+                # 取全码
+                if word in self._characterDict:
+                    if len(self._characterDict[word]) < len(code):
+                        self._characterDict[word] = code
+                else:
+                    self._characterDict[word] = code
+
+            # 处理编码字典
+            if code in self._codeDict:
+                exist = False
+                for c in self._codeDict[code]:
+                    if c["word"] == word:
+                        # 覆盖同编码同词条项的权重
+                        c["weight"] = weight
+                        c["source"] = tableName
+                        exist = True
+                        break
+                if not exist:
+                    self._codeDict[code].append(
+                        {"word": word, "weight": weight, "source": tableName}
+                    )
+            else:
+                self._codeDict[code] = [
+                    {"word": word, "weight": weight, "source": tableName}
+                ]
+
+    def _parseCharset(self) -> None:
         """解析字集码表内容为字集集合"""
-        logger.debug("开始解析字集码表")
-        if not os.path.exists(self.core_file):
-            logger.warning("没有找到字集码表文件: {}", self.core_file)
-            return
+        charsetFile = self._tigressFiles["charset"]
+        logger.info("开始解析字集码表: {}", charsetFile)
 
-        core_lines = self.read_file(self.core_file)
-        for line in core_lines:
+        lines = readFile(charsetFile)
+        for line in lines:
             item = line.strip()
             fields = item.split("\t")
             if len(fields) != 2:
                 continue
             word = fields[0]
-            self.core_set.add(word)
+            self._charset.add(word)
 
         logger.info(
             "解析完毕，读取到 {} 个常用字",
-            len(self.core_set),
+            len(self._charset),
         )
 
-        # * 补充一些字母与符号
+        # * 补充一些字母
         letters = "abcdefghijklmnopqrstuvwxyz"
         for ch in letters:
-            self.core_set.add(ch)
-            self.core_set.add(ch.upper())
+            self._charset.add(ch)
+            self._charset.add(ch.upper())
 
-    def parse_pinyin(self, lines: list[str]) -> None:
-        """解析拼音码表内容为拼音集合
-
-        Args:
-            lines (list[str]): 拼音码表行内容
-        """
-        logger.debug("开始解析和处理拼音码表")
-        pinyin_set: set[str] = set([])
-        columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
-        in_header = True
-        columns_scope = False
-        for line in lines:
-            item = line.strip()
-            if in_header:
-                if item == "...":
-                    in_header = False
-                    continue
-
-                if item == "columns:":
-                    columns_scope = True
-                    continue
-
-                if columns_scope:
-                    if parse_columns(columns_dict, item):
-                        columns_scope = False
-                        continue
-            else:
-                fields = item.split("\t")
-                if len(fields) < 2:
-                    continue
-                word = fields[columns_dict["text"]]
-
-                if len(word) > 0:
-                    pinyin_set.add(word)
-
-        self.pinyin_cached = [
-            item for item in self.pinyin_cached if not item["word"] in pinyin_set
-        ]
-
-    def parse_english(self) -> None:
-        """解析英文码表内容为英文集合"""
-        if self.is_parse_english:
+    def _parseName(self) -> None:
+        """解析原名码表文件"""
+        if self._isParseName:
             return
-        self.is_parse_english = True
+        self._isParseName = True
 
-        logger.debug("开始解析和处理英文码表")
-        lines = self.read_file(self.english_file)
-        in_header = True
+        nameFile = self._tigressFiles["name"]
+        logger.info("开始解析原名码表: {}", nameFile)
+
+        lines = readFile(nameFile)
         for line in lines:
             item = line.strip()
-            if in_header:
-                if item == "...":
-                    in_header = False
-                    continue
+            fields = item.split("\t")
+            if len(fields) != 2:
+                continue
+            word = fields[0]
+            units = fields[1].split(" ")
+            if len(units) == 1:
+                continue
+            self._nameDict[word] = units[1:]
 
+        logger.info(
+            "解析完毕，读取到 {} 条原名",
+            len(self._nameDict),
+        )
+
+    def _parseEmoji(self) -> None:
+        """解析表情码表文件"""
+        if self._isParseEmoji:
+            return
+        self._isParseEmoji = True
+
+        emojiFile = self._tigressFiles["emoji"]
+        logger.info("开始解析表情码表: {}", emojiFile)
+
+        lines = readFile(emojiFile)
+        for line in lines:
+            item = line.strip()
+            fields = item.split("\t")
+            if len(fields) != 2:
+                continue
+            word = fields[0]
+            units = fields[1].split(" ")
+            if len(units) == 1:
+                continue
+            self._emojiDict[word] = units[1:]
+
+        logger.info("解析完毕，读取到 {} 条表情", len(self._emojiDict))
+
+    def _parseEnglish(self) -> None:
+        """解析英文码表内容为英文字典"""
+        if self._isParseEnglish:
+            return
+        self._isParseEnglish = True
+
+        englishFile = self._tigressFiles["english"]
+        logger.info("开始解析英文码表: {}", englishFile)
+
+        lines = readFile(englishFile)
+        inHeader = True
+        for line in lines:
+            item = line.strip()
+            if inHeader:
+                if item == "...":
+                    inHeader = False
+                    continue
             else:
                 fields = item.split("\t")
                 if len(fields) < 2:
@@ -358,394 +1026,401 @@ class App:
                 word = fields[0]
                 code = fields[1]
 
-                if code in self.english_dict:
-                    self.english_dict[code].append(word)
+                if code in self._englishDict:
+                    self._englishDict[code].append(word)
                 else:
-                    self.english_dict[code] = [word]
+                    self._englishDict[code] = [word]
 
-    def encode(self, _event=None) -> None:
-        """编码词条
+        logger.info(
+            "解析完毕，读取到 {} 个英文",
+            len(self._englishDict),
+        )
 
-        Args:
-            _event (Event[Entry], optional): event. Defaults to None.
-        """
-        new_word = self.new_word_var.get()
-        clean_word = self.get_clean_word(new_word)
-        new_word_len = len(clean_word)
-        self.range_status_var.set("")
-        if new_word_len == 0:
-            self.status_var.set("请输入要添加的词条")
-            return
-
-        is_english = is_pure_english(clean_word)  # 是否为英文单词
-
-        self.pinyin_weight_var.set("0")
-        new_code = ""
-
-        if is_english:
-            # 英文单词
-            new_code = clean_word
-            self.status_var.set("已编码此英文单词")
-        elif new_word_len == 1:
-            # 单字
-            new_code = self.get_code(clean_word, 4)
-
-            if new_code:
-                self.status_var.set("已编码此单字")
-            else:
-                self.status_var.set("未收录的单字，请自行输入编码")
-        elif new_word_len == 2:
-            # 二字词组
-            new_code = self.get_code(clean_word[0], 2) + self.get_code(clean_word[1], 2)
-            self.new_code_var.set(new_code)
-            if new_code:
-                self.status_var.set("已编码此二字词组")
-            else:
-                self.status_var.set("无法编码此二字词组，请自行输入编码")
-        elif new_word_len == 3:
-            # 三字词组
-            new_code = (
-                self.get_code(clean_word[0], 1)
-                + self.get_code(clean_word[1], 1)
-                + self.get_code(clean_word[2], 2)
-            )
-            self.new_code_var.set(new_code)
-            if new_code:
-                self.status_var.set("已编码此三字词组")
-            else:
-                self.status_var.set("无法编码此三字词组，请自行输入编码")
-        else:
-            # 多字词组
-            new_code = (
-                self.get_code(clean_word[0], 1)
-                + self.get_code(clean_word[1], 1)
-                + self.get_code(clean_word[2], 1)
-                + self.get_code(clean_word[-1], 1)
-            )
-            if new_code:
-                self.status_var.set("已编码此多字词组")
-            else:
-                self.status_var.set("无法编码此多字词组，请自行输入编码")
-
-        if is_english:
-            self.new_weight_var.set("0")
-        elif new_code and not new_code in self.code_dict:
-            self.new_weight_var.set("255")
-        else:
-            self.new_weight_var.set("0")
-
-        self.new_code_var.set(new_code)
-        if is_english:
-            self.pinyin_code_var.set("")
-            self.set_english_listbox_by_code(new_code)
-        else:
-            new_pinyin = self.get_pinyin(clean_word)
-            range_state = self.get_range(clean_word)
-            self.pinyin_code_var.set(new_pinyin)
-            self.set_listbox_by_code(new_code)
-
-        if is_english:
-            self.range_status_var.set("")
-        elif range_state:
-            self.range_status_var.set("常用")
-        else:
-            self.range_status_var.set("全集")
-
-        if is_english:
-            logger.debug(
-                "新英文单词: {word} | 编码: {code}", word=new_word, code=new_code
-            )
-        else:
-            logger.debug(
-                "新词: {word} | 编码: {code} | 拼音: {pinyin} | 属于常用字集: {range}",
-                word=new_word,
-                code=new_code,
-                pinyin=new_pinyin,
-                range=range_state,
-            )
-
-    def query(self, _event=None) -> None:
-        """查询当前编码的重码情况
+    def _getCleanWord(self, word: str) -> str:
+        """获取不带符号的字符串
 
         Args:
-            _event (Event[Entry], optional): event. Defaults to None.
+            word (str): 源字符串
+
+        Returns:
+            str: 不带符号的字符串
         """
-        code = self.new_code_var.get()
-        if len(code) == 0:
-            self.status_var.set("请在编码框输入编码")
-            return
+        return word.translate(self._deleteCharsTable)
 
-        if code in self.code_dict:
-            self.new_weight_var.set("0")
-        else:
-            self.new_weight_var.set("255")
-        self.set_listbox_by_code(code)
-
-    def copy_to_clipboard(self, event) -> None:
-        """复制重码列表的词条
-
-        Args:
-            event ([Event[Entry]]): event.
-        """
-        selected_item = self.listbox.get(self.listbox.curselection())
-        items = selected_item.split("    ")
-        if len(items) > 1:
-            # 清空剪贴板并添加选中项
-            self.master.clipboard_clear()
-            self.master.clipboard_append(items[0])
-            self.status_var.set("已复制词条: " + items[0])
-
-    def get_code(self, simple: str, code_size: int):
+    def _getCode(self, char: str, codeSize: int) -> str:
         """获取单字的编码
 
         Args:
-            simple (str): 单字
-            code_size (int): 取码位数
+            char (str): 单字
+            codeSize (int): 取码位数
 
         Returns:
             str: 编码
         """
-        if simple in self.simple_dict:
-            return self.simple_dict[simple][0:code_size]
+        if char in self._characterDict:
+            return self._characterDict[char][0:codeSize]
         return ""
 
-    def get_range(self, word: str) -> bool:
+    def _getRange(self, word: str) -> bool:
         """获取词条所属的字集范围
 
         Args:
             word (str): 词条
 
         Returns:
-            bool: True 表示属于常用字集范围，否则为全集
+            bool: `True` 表示属于常用字集范围，否则为全集
         """
         for ch in word:
-            if not ch in self.core_set:
+            if not ch in self._charset:
                 return False
         return True
 
-    def get_pinyin(self, word: str):
-        """获取词条拼音
+    def _writeEnglish(self):
+        """重写英文码表文件"""
+        englishFile = self._tigressFiles["english"]
+        sourceContent: list[str] = []
+        englishList: list[EnglishUnit] = []
+        cacheList: list[EnglishUnit] = []
 
-        Args:
-            word (str): 词条
+        logger.info("开始重写英文码表: {}", englishFile)
 
-        Returns:
-            str: 空格分隔的拼音编码
-        """
-        py_list = lazy_pinyin(word, strict=False)
-        return " ".join([p for p in py_list if p.isalpha()]).lower()
+        for item in self._englishCached:
+            word = item["word"]
+            tempCode = item["code"]
+            while True:
+                cacheList.append({"word": word, "code": tempCode})
+                newCode = tempCode[0] + tempCode[1:].lower()
+                if newCode == tempCode:
+                    newCode = tempCode.lower()
+                    if newCode == tempCode:
+                        break
 
-    def set_listbox_by_code(self, code: str) -> None:
-        """设置重码列表的内容
+                tempCode = newCode
 
-        Args:
-            code (str): 查询的编码
-        """
-        self.listbox.delete(0, "end")
-        if code in self.code_dict:
-            # 降序排序
-            self.code_dict[code].sort(key=lambda item: item["weight"], reverse=True)
-            for item in self.code_dict[code]:
-                range_state = self.get_range(self.get_clean_word(item["word"]))
-                range_str = "常用"
-                if not range_state:
-                    range_str = "全集"
-
-                self.listbox.insert(
-                    "end",
-                    f"{item["word"]}    {item['weight']}    {item['source']}    {range_str}",
-                )
-        else:
-            self.listbox.insert("end", "居然是零耶")
-
-    def set_english_listbox_by_code(self, code: str) -> None:
-        """设置英文重码列表的内容
-
-        Args:
-            code (str): 查询的编码
-        """
-        self.listbox.delete(0, "end")
-        self.parse_english()
-        if code in self.english_dict:
-            for item in self.english_dict[code]:
-                self.listbox.insert("end", f"{item}    {code}")
-
-    def set_top_weight(self) -> None:
-        """将权重值置顶"""
-        code = self.new_code_var.get()
-        if code and code in self.code_dict:
-            # 降序排序
-            self.code_dict[code].sort(key=lambda item: item["weight"], reverse=True)
-            top = self.code_dict[code][0]["weight"] + 512
-            self.new_weight_var.set(str(top))
-        else:
-            self.new_weight_var.set("512")
-
-    def add(self, close: bool) -> None:
-        """添加新的词条
-
-        Args:
-            close (bool): 是否关闭窗口
-        """
-        exist = False  # 为 True 时说明该词条被用于调频了
-
-        new_word = self.new_word_var.get()
-        clean_word = self.get_clean_word(new_word)
-        new_code = self.new_code_var.get()
-
-        is_english = is_pure_english(clean_word)  # 是否为英文单词
-
-        if is_english:
-            # 缓存至英文表中
-            self.english_cached.append({"word": new_word, "code": new_code})
-        elif clean_word and new_code:
-            new_weight = str_to_int(self.new_weight_var.get())
-            new_source = "tigress"
-
-            is_simp = False  # 是否为简词
-            if len(clean_word) > 2 and len(new_code) < 4:
-                is_simp = True
-
-            if is_simp:
-                # 缓存至简词表中
-                self.simp_cached.append(
-                    {"word": new_word, "code": new_code, "weight": new_weight}
-                )
-                new_source = "tigress_simple"
+        lines = readFile(englishFile)
+        inHeader = True
+        for line in lines:
+            item = line.strip()
+            if inHeader:
+                sourceContent.append(line)
+                if item == "...":
+                    inHeader = False
+                    continue
             else:
-                is_handle = False
-                if new_code in self.code_dict:
-                    for unit in self.code_dict[new_code]:
-                        if new_word == unit["word"]:
-                            if unit["source"] == "tigress_phrases":
-                                self.phrases_cached.append(
-                                    {
-                                        "word": new_word,
-                                        "code": new_code,
-                                        "weight": new_weight,
-                                    }
-                                )
-                                new_source = "tigress_phrases"
-                                is_handle = True
-                            elif unit["source"] == "tigress_characters":
-                                self.characters_cached.append(
-                                    {
-                                        "word": new_word,
-                                        "code": new_code,
-                                        "weight": new_weight,
-                                    }
-                                )
-                                new_source = "tigress_characters"
-                                is_handle = True
-                            break
+                fields = item.split("\t")
+                if len(fields) < 2:
+                    continue
+                word = fields[0]
+                code = fields[1]
 
-                if not is_handle:
-                    self.extended_cached.append(
-                        {"word": new_word, "code": new_code, "weight": new_weight}
-                    )
-                    for ch in clean_word:
-                        if not self.get_range(ch):
-                            self.charset_cached.add(ch)
-
-            if not close:
-                if new_code in self.code_dict:
-                    for unit in self.code_dict[new_code]:
-                        if new_word == unit["word"]:
-                            unit["weight"] = new_weight
-                            unit["source"] = new_source
-                            exist = True
-                            break
-                    if not exist:
-                        self.code_dict[new_code].append(
-                            {
-                                "word": new_word,
-                                "weight": new_weight,
-                                "source": new_source,
-                            }
+                state = False
+                for cacheItem in cacheList:
+                    if cacheItem["word"] == word and cacheItem["code"] == code:
+                        englishList.append(cacheItem)
+                        cacheList.remove(cacheItem)
+                        state = True
+                        logger.info(
+                            "忽略 {word}({code})",
+                            word=word,
+                            code=code,
                         )
-                else:
-                    self.code_dict[new_code] = [
-                        {
-                            "word": new_word,
-                            "weight": new_weight,
-                            "source": new_source,
-                        }
-                    ]
-        else:
-            self.status_var.set("待添加的词条或编码内容为空")
-            return
+                if not state:
+                    englishList.append({"word": word, "code": code})
 
-        pinyin_code = self.pinyin_code_var.get()
-        if pinyin_code:
-            if close:
-                # 查询词条是否用于调频
-                if new_code in self.code_dict:
-                    for unit in self.code_dict[new_code]:
-                        if new_word == unit["word"]:
-                            exist = True
-                            break
+        if len(cacheList) > 0:
+            for item in cacheList:
+                word = item["word"]
+                code = item["code"]
+                englishList.append({"word": word, "code": code})
+                logger.info("新增英文词条: {word}({code})", word=word, code=code)
 
-            # 调频时不插入拼音
-            if exist:
-                logger.debug("该词条({})被用于调频，所以不会插入拼音", new_word)
-            else:
-                if os.path.exists(self.pinyin_file):
-                    pinyin_weight = str_to_int(self.pinyin_weight_var.get())
-                    self.pinyin_cached.append(
-                        {"word": new_word, "code": pinyin_code, "weight": pinyin_weight}
+        with io.open(englishFile, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 英文单词码表\n\n")
+            for line in sourceContent:
+                f.write(line + "\n")
+            for item in englishList:
+                input = f"{item["word"]}\t{item["code"]}"
+                f.write("\n" + input)
+        logger.info("重写英文单词码表完成")
+
+    def _writeCharset(self):
+        """重写字集码表文件"""
+        charsetFile = self._tigressFiles["charset"]
+        logger.info("开始重写字集码表: {}", charsetFile)
+        with io.open(charsetFile, mode="a+", newline="\n") as f:
+            f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
+            content = f.read()
+
+            # 移动到文件末尾以准备写入
+            f.seek(0, 2)
+
+            # 检查最后一行是否以换行符结束
+            if not content.endswith("\n"):
+                f.write("\n")
+
+            for cache in self._charsetCached:
+                input = cache + "\tt"
+                f.write(input + "\n")
+                logger.info("新增常用字: {word}", word=cache)
+        logger.info("处理字集码表完成")
+
+    def _writeCharacters(self):
+        """重写单字码表文件"""
+        charactersFile = self._tigressFiles["tigressCharacters"]
+        sourceContent: list[str] = []
+        charactersLines: list[str] = []
+        columns = ColumnsModel()
+
+        logger.info("开始重写单字码表: {}", charactersFile)
+        lines = readFile(charactersFile)
+        for line in lines:
+            item = line.strip()
+            if not columns.isCompleted:
+                sourceContent.append(line)
+                columns.lineHandler(item)
+                continue
+
+            fields = item.split("\t")
+            if len(fields) < 3:
+                continue
+            word = fields[columns.dict["text"]]
+            code = fields[columns.dict["code"]]
+            weight = fields[columns.dict["weight"]]
+
+            state = False
+            for cacheItem in self._charactersCached:
+                if cacheItem["word"] == word and cacheItem["code"] == code:
+                    input = columns.str.format(
+                        text=word, code=code, weight=cacheItem["weight"]
                     )
-                else:
-                    logger.warning("没有找到拼音码表文件: {}", self.pinyin_file)
+                    if len(fields) == 4:
+                        # ? 补全造词码部分
+                        input += "\t" + fields[3]
+                    charactersLines.append(input)
+                    self._charactersCached.remove(cacheItem)
+                    state = True
+                    logger.info(
+                        "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                        word=word,
+                        code=code,
+                        old=weight,
+                        new=cacheItem["weight"],
+                    )
+            if not state:
+                input = columns.str.format(text=word, code=code, weight=weight)
+                if len(fields) == 4:
+                    # ? 补全造词码部分
+                    input += "\t" + fields[3]
+                charactersLines.append(input)
 
-        if close:
-            self.master.destroy()
-        else:
-            self.listbox.delete(0, "end")
-            self.new_weight_var.set("0")
-            # ? 自动编码三简词
-            if not is_english and len(clean_word) == 3 and len(new_code) == 4:
-                three_code = new_code[:3]
-                self.new_code_var.set(three_code)
-                if not three_code in self.code_dict:
-                    self.new_weight_var.set("255")
-                self.set_listbox_by_code(three_code)
-                self.status_var.set("已插入新词条并自动编码三简词")
-                logger.debug(
-                    "三简词: {word} | 编码: {code}", word=new_word, code=three_code
+        for cacheItem in self._charactersCached:
+            input = columns.str.format(
+                text=cacheItem["word"],
+                code=cacheItem["code"],
+                weight=cacheItem["weight"],
+            )
+            charactersLines.append(input)
+            logger.info(
+                "新增单字: {word}({code}) - {weight}",
+                word=cacheItem["word"],
+                code=cacheItem["code"],
+                weight=cacheItem["weight"],
+            )
+
+        with io.open(charactersFile, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码单字码表\n\n")
+            for line in sourceContent:
+                f.write(line + "\n")
+            for line in charactersLines:
+                f.write("\n" + line)
+        logger.info("重写单字码表完成")
+
+    def _writePhrases(self):
+        """重写词组码表文件"""
+        phrasesFile = self._tigressFiles["tigressPhrases"]
+        sourceContent: list[str] = []
+        phrasesList: list[CacheUnit] = []
+        columns = ColumnsModel()
+
+        logger.info("开始重写词组码表: {}", phrasesFile)
+        lines = readFile(phrasesFile)
+        for line in lines:
+            item = line.strip()
+            if not columns.isCompleted:
+                sourceContent.append(line)
+                columns.lineHandler(item)
+                continue
+
+            fields = item.split("\t")
+            if len(fields) < 3:
+                continue
+            word = fields[columns.dict["text"]]
+            code = fields[columns.dict["code"]]
+            weight = fields[columns.dict["weight"]]
+
+            state = False
+            for cache_item in self._phrasesCached:
+                if cache_item["word"] == word and cache_item["code"] == code:
+                    phrasesList.append(cache_item)
+                    self._phrasesCached.remove(cache_item)
+                    state = True
+                    logger.info(
+                        "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                        word=word,
+                        code=code,
+                        old=weight,
+                        new=cache_item["weight"],
+                    )
+            if not state:
+                phrasesList.append({"word": word, "code": code, "weight": weight})
+
+        if len(self._phrasesCached) > 0:
+            self._tigressCached = self._tigressCached + self._phrasesCached
+
+        with io.open(phrasesFile, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码词组码表\n\n")
+            for line in sourceContent:
+                f.write(line + "\n")
+            for item in phrasesList:
+                input = columns.str.format(
+                    text=item["word"],
+                    code=item["code"],
+                    weight=item["weight"],
                 )
+                f.write("\n" + input)
+        logger.info("重写词组码表完成")
+
+    def _writeSimple(self):
+        """重写简词码表文件"""
+        simpleFile = self._tigressFiles["tigressSimple"]
+        sourceContent: list[str] = []
+        simpList: list[CacheUnit] = []
+        deleteSet: set[str] = set()
+        columns = ColumnsModel()
+
+        for charsetCache in self._charsetCached:
+            deleteSet.add(self._getCode(charsetCache, 3))
+
+        logger.info("开始重写简词码表: {}", simpleFile)
+        lines = readFile(simpleFile)
+        for line in lines:
+            item = line.strip()
+            if not columns.isCompleted:
+                sourceContent.append(line)
+                columns.lineHandler(item)
+                continue
+
+            fields = item.split("\t")
+            if len(fields) < 3:
+                continue
+            word = fields[columns.dict["text"]]
+            code = fields[columns.dict["code"]]
+            weight = fields[columns.dict["weight"]]
+
+            if code in deleteSet:
+                logger.info("简词码 {code} 与新增的常用字冲突，故删除")
+                continue
+
+            state = False
+            for cacheItem in self._simpleCached:
+                if cacheItem["code"] == code:
+                    simpList.append(cacheItem)
+                    self._simpleCached.remove(cacheItem)
+                    state = True
+                    logger.info(
+                        "将 {code} 的简词由 {old} 替换为 {new}",
+                        code=code,
+                        old=word,
+                        new=cacheItem["word"],
+                    )
+            if not state:
+                simpList.append({"word": word, "code": code, "weight": weight})
+
+        for cacheItem in self._simpleCached:
+            if cacheItem["code"] in deleteSet:
+                logger.info("简词码 {code} 与新增常用字冲突，故跳过处理")
             else:
-                self.new_word_var.set("")
-                self.new_code_var.set("")
-                self.status_var.set("已向码表文件插入新词条")
+                logger.info(
+                    "新增简词: {word}({code}) - {weight}",
+                    word=cacheItem["word"],
+                    code=cacheItem["code"],
+                    weight=cacheItem["weight"],
+                )
+                simpList.append(cacheItem)
 
-            self.pinyin_code_var.set("")
-            self.pinyin_weight_var.set("0")
+        with io.open(simpleFile, mode="w", newline="\n") as f:
+            f.write("# encoding: utf-8\n# 虎码简词码表\n\n")
+            for line in sourceContent:
+                f.write(line + "\n")
+            for item in simpList:
+                input = columns.str.format(
+                    text=item["word"],
+                    code=item["code"],
+                    weight=item["weight"],
+                )
+                f.write("\n" + input)
+        logger.info("重写简词码表完成")
 
-    def append_lines_to_file(self, file_path: str, cached: list[CacheUnit]):
-        """在指定文件的末尾添加行内容
+    def _writeMain(self):
+        """重写主码表文件和拼音滤镜文件"""
+        mainFile = self._tigressFiles["tigressMain"]
+        pinyinFile = self._tigressFiles["pinyin"]
+        pinyinOpenccFile = self._tigressFiles["openccPinyin"]
+        sourceContent: list[str] = []
+        extendedList: list[CacheUnit] = []
+        columns = ColumnsModel()
 
-        Args:
-            file_path (str): 文件路径
-            cached (list[CacheUnit]): 缓存单元
-        Returns:
-            bool: 是否执行成功
-        """
-        try:
-            logger.debug("处理码表文件 {table}", table=file_path)
-            with io.open(file_path, mode="a+", newline="\n") as f:
-                input_list: list[str] = []
+        logger.info("开始重写主码表: {}", mainFile)
+        lines = readFile(mainFile)
+        for line in lines:
+            item = line.strip()
+            if not columns.isCompleted:
+                sourceContent.append(line)
+                columns.lineHandler(item)
+                continue
+
+            fields = item.split("\t")
+            if len(fields) < 3:
+                continue
+            word = fields[columns.dict["text"]]
+            code = fields[columns.dict["code"]]
+            weight = fields[columns.dict["weight"]]
+
+            state = False
+            for cacheItem in self._tigressCached:
+                if cacheItem["word"] == word and cacheItem["code"] == code:
+                    extendedList.append(cacheItem)
+                    self._tigressCached.remove(cacheItem)
+                    state = True
+                    logger.info(
+                        "将 {word}({code}) 的字频由 {old} 替换为 {new}",
+                        word=word,
+                        code=code,
+                        old=weight,
+                        new=cacheItem["weight"],
+                    )
+            if not state:
+                extendedList.append({"word": word, "code": code, "weight": weight})
+
+        if len(self._tigressCached) > 0:
+            extendedList = extendedList + self._tigressCached
+            for item in self._tigressCached:
+                logger.info(
+                    "新增词条: {word}({code}) - {weight}",
+                    word=item["word"],
+                    code=item["code"],
+                    weight=item["weight"],
+                )
+
+            logger.info("开始处理拼音码表文件: {}", pinyinFile)
+            with io.open(pinyinFile, mode="a+", newline="\n") as f:
+                pinyinColmuns = ColumnsModel()
                 f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
                 for line in f:
-                    item = line.strip()
-                    if item.startswith("- text"):
-                        input_list.append("{text}")
-                    elif item.startswith("- code"):
-                        input_list.append("{code}")
-                    elif item.startswith("- weight"):
-                        input_list.append("{weight}")
-                    elif item == "...":
+                    if pinyinColmuns.isCompleted:
                         break
-                format_str = "\t".join(input_list)
+                    item = line.strip()
+                    pinyinColmuns.lineHandler(item)
 
                 f.seek(0)
                 content = f.read()
@@ -757,524 +1432,786 @@ class App:
                 if not content.endswith("\n"):
                     f.write("\n")
 
-                for cache in cached:
-                    input = format_str.format(
-                        text=cache["word"],
-                        code=cache["code"],
-                        weight=cache["weight"],
-                    )
-                    f.write(input + "\n")
-                    logger.info(
-                        "插入新行: {input}",
-                        input=input,
-                    )
-
-                return True
-        except PermissionError:
-            logger.error("没有权限访问该文件: {}", file_path)
-        except IOError:
-            logger.error("I/O 错误: {}", file_path)
-        except ValueError:
-            logger.error("值错误: {}", file_path)
-        return False
-
-    def override_simp(self) -> None:
-        """重写简词表文件"""
-        source_content: list[str] = []
-        simp_list: list[CacheUnit] = []
-        delete_set: set[str] = set()
-
-        for charset_cache in self.charset_cached:
-            delete_set.add(self.get_code(charset_cache, 3))
-
-        columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
-
-        lines = self.read_file(self.simp_file)
-        logger.debug("开始重写简词码表: {}", self.simp_file)
-        in_header = True
-        columns_scope = False
-        for line in lines:
-            item = line.strip()
-            if in_header:
-                source_content.append(line)
-                if item == "...":
-                    in_header = False
-                    continue
-
-                if item == "columns:":
-                    columns_scope = True
-                    continue
-
-                if columns_scope:
-                    if parse_columns(columns_dict, item):
-                        columns_scope = False
-                        continue
-            else:
-                fields = item.split("\t")
-                if len(fields) < 3:
-                    continue
-                word = fields[columns_dict["text"]]
-                code = fields[columns_dict["code"]]
-                weight = fields[columns_dict["weight"]]
-
-                if code in delete_set:
-                    state = True
-                    logger.info("简词码 {code} 与新增常用字冲突，故删除")
-                    continue
-
-                state = False
-                for cache_item in self.simp_cached:
-                    if cache_item["code"] == code:
-                        simp_list.append(cache_item)
-                        self.simp_cached.remove(cache_item)
-                        state = True
-                        logger.info(
-                            "将 {code} 的简词由 {old} 替换为 {new}",
-                            code=code,
-                            old=word,
-                            new=cache_item["word"],
-                        )
-                if not state:
-                    simp_list.append({"word": word, "code": code, "weight": weight})
-
-        format_str = get_format_str(columns_dict)
-
-        if len(self.simp_cached) > 0:
-            for cache_item in self.simp_cached:
-                if cache_item["code"] in delete_set:
-                    logger.info("简词码 {code} 与新增常用字冲突，故跳过处理")
-                else:
-                    logger.info(
-                        "新增简词: {word}\t{code}",
-                        word=cache_item["word"],
-                        code=cache_item["code"],
-                    )
-                    simp_list.append(cache_item)
-
-        with io.open(self.simp_file, mode="w", newline="\n") as f:
-            f.write("# encoding: utf-8\n# 虎码简词码表\n\n")
-            for line in source_content:
-                f.write(line + "\n")
-            for item in simp_list:
-                input = format_str.format(
-                    text=item["word"],
-                    code=item["code"],
-                    weight=item["weight"],
-                )
-                f.write("\n" + input)
-        logger.info("重写简词码表完成")
-
-    def override_extended(self):
-        """重写扩展码表文件"""
-        source_content: list[str] = []
-        extended_list: list[CacheUnit] = []
-
-        columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
-        lines = self.read_file(self.extended_file)
-
-        in_header = True
-        columns_scope = False
-        for line in lines:
-            item = line.strip()
-            if in_header:
-                source_content.append(line)
-                if item == "...":
-                    in_header = False
-                    continue
-
-                if item == "columns:":
-                    columns_scope = True
-                    continue
-
-                if columns_scope:
-                    if parse_columns(columns_dict, item):
-                        columns_scope = False
-                        continue
-            else:
-                fields = item.split("\t")
-                if len(fields) < 3:
-                    continue
-                word = fields[columns_dict["text"]]
-                code = fields[columns_dict["code"]]
-                weight = fields[columns_dict["weight"]]
-
-                state = False
-                for cache_item in self.extended_cached:
-                    if cache_item["word"] == word and cache_item["code"] == code:
-                        extended_list.append(cache_item)
-                        self.extended_cached.remove(cache_item)
-                        state = True
-                        logger.info(
-                            "将 {word}({code}) 的字频由 {old} 替换为 {new}",
-                            word=word,
-                            code=code,
-                            old=weight,
-                            new=cache_item["weight"],
-                        )
-                if not state:
-                    extended_list.append({"word": word, "code": code, "weight": weight})
-
-        format_str = get_format_str(columns_dict)
-
-        if len(self.extended_cached) > 0:
-            extended_list = extended_list + self.extended_cached
-            for item in self.extended_cached:
-                logger.info(
-                    "新增扩展词条: {word}\t{code}", word=item["word"], code=item["code"]
-                )
-
-            logger.debug("开始处理拼音滤镜文件: {}", self.pinyin_opencc_file)
-            with io.open(self.pinyin_opencc_file, mode="a+", newline="\n") as f:
-                for unit in self.extended_cached:
+                for unit in self._tigressCached:
                     word = unit["word"]
-                    py_list = lazy_pinyin(word, v_to_u=True, style=Style.TONE)
-                    code = "·".join(
-                        [
-                            p
-                            for p in py_list
-                            if "!@#$%^&*()-=_+,.！？￥、，。“”‘’\"':;<>《》—…：；（）『』「」〖〗~|·".count(
-                                p
-                            )
-                            == 0
-                        ]
-                    ).lower()
+                    code = getPinyin(self._getCleanWord(word))
+                    input = pinyinColmuns.str.format(text=word, code=code, weight=0)
+                    f.write(input + "\n")
+                    logger.info("新增拼音词条: {word}({code})", word=word, code=code)
+                logger.info("处理拼音码表文件完成")
+
+            logger.info("开始处理拼音滤镜文件: {}", pinyinOpenccFile)
+            with io.open(pinyinOpenccFile, mode="a+", newline="\n") as f:
+                for unit in self._tigressCached:
+                    word = unit["word"]
+                    code = getTonePinyin(self._getCleanWord(word))
                     input = word + "\t〔" + code + "〕\n"
                     f.write(input)
                     logger.info(
-                        "新增拼音滤镜词条: {word}\t{code}", word=word, code=code
+                        "新增拼音滤镜词条: {word}({code})", word=word, code=code
                     )
                 logger.info("处理拼音滤镜文件完成")
 
-        logger.debug("开始重写扩展码表: {}", self.extended_file)
-        with io.open(self.extended_file, mode="w", newline="\n") as f:
+        with io.open(mainFile, mode="w", newline="\n") as f:
             f.write("# encoding: utf-8\n# 虎码主码表\n\n")
-            for line in source_content:
+            for line in sourceContent:
                 f.write(line + "\n")
-            for item in extended_list:
-                input = format_str.format(
+            for item in extendedList:
+                input = columns.str.format(
                     text=item["word"],
                     code=item["code"],
                     weight=item["weight"],
                 )
                 f.write("\n" + input)
-        logger.info("重写扩展码表完成")
+        logger.info("重写主码表完成")
 
-    def handle_tigress_phrases(self) -> None:
-        """重写词组码表文件"""
-        source_content: list[str] = []
-        phrases_list: list[CacheUnit] = []
-        tigress_phrases_columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
+    def _writeName(self):
+        """重写原名码表文件"""
+        nameFile = self._tigressFiles["name"]
+        writeList: list[str] = []
 
-        lines = self.read_file(self.tigress_phrases_file)
-        logger.debug("开始重写词组码表: {}", self.tigress_phrases_file)
-        in_header = True
-        columns_scope = False
+        logger.info("开始重写原名码表: {}", nameFile)
+        lines = readFile(nameFile)
         for line in lines:
-            item = line.strip()
-            if in_header:
-                source_content.append(line)
-                if item == "...":
-                    in_header = False
-                    continue
+            line = line.strip()
+            fields = line.split("\t")
+            if len(fields) != 2:
+                continue
 
-                if item == "columns:":
-                    columns_scope = True
-                    continue
+            word = fields[0]
+            tempUnits = fields[1].split(" ")
+            units = tempUnits[1:]
 
-                if columns_scope:
-                    if parse_columns(tigress_phrases_columns_dict, item):
-                        columns_scope = False
-            else:
-                fields = item.split("\t")
-                if len(fields) < 3:
-                    continue
-                word = fields[tigress_phrases_columns_dict["text"]]
-                code = fields[tigress_phrases_columns_dict["code"]]
-                weight = fields[tigress_phrases_columns_dict["weight"]]
+            for cacheKey in list(self._nameCached.keys()):
+                if cacheKey == word:
+                    units = [
+                        re.sub(" ", "&nbsp;", x) for x in self._nameCached[cacheKey]
+                    ]
+                    del self._nameCached[cacheKey]
+                    logger.info("重写原名: {word} -> {units}", word=word, units=units)
 
-                state = False
-                for cache_item in self.phrases_cached:
-                    if cache_item["word"] == word and cache_item["code"] == code:
-                        phrases_list.append(cache_item)
-                        self.phrases_cached.remove(cache_item)
-                        state = True
-                        logger.info(
-                            "将 {word}({code}) 的字频由 {old} 替换为 {new}",
-                            word=word,
-                            code=code,
-                            old=weight,
-                            new=cache_item["weight"],
-                        )
-                if not state:
-                    phrases_list.append({"word": word, "code": code, "weight": weight})
+            if len(units) != 0:
+                # ? 忽略空列表，即表示删除此行
+                writeList.append(f"{word}\t{word} {' '.join(units)}")
 
-        if len(self.phrases_cached) > 0:
-            self.extended_cached = self.extended_cached + self.phrases_cached
+        for cacheKey in self._nameCached:
+            if len(self._nameCached[cacheKey]) != 0:
+                units = [re.sub(" ", "&nbsp;", x) for x in self._nameCached[cacheKey]]
+                logger.info("新增原名: {word} -> {units}", word=cacheKey, units=units)
+                writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
 
-        format_str = get_format_str(tigress_phrases_columns_dict)
-
-        with io.open(self.tigress_phrases_file, mode="w", newline="\n") as f:
-            f.write("# encoding: utf-8\n# 虎码词组码表\n\n")
-            for line in source_content:
+        with io.open(nameFile, mode="w", newline="\n") as f:
+            for line in writeList:
                 f.write(line + "\n")
-            for item in phrases_list:
-                input = format_str.format(
-                    text=item["word"],
-                    code=item["code"],
-                    weight=item["weight"],
-                )
-                f.write("\n" + input)
-        logger.info("重写词组码表完成")
+        logger.info("重写原名码表完成")
 
-    def handle_tigress_characters(self):
-        source_content: list[str] = []
-        characters_lines: list[str] = []
-        tigress_characters_columns_dict: Columns = {
-            "text": -1,
-            "code": -1,
-            "weight": -1,
+    def _writeEmoji(self):
+        """重写表情码表文件"""
+        emojiFile = self._tigressFiles["emoji"]
+        writeList: list[str] = []
+
+        logger.info("开始重写表情码表: {}", emojiFile)
+        lines = readFile(emojiFile)
+        for line in lines:
+            line = line.strip()
+            fields = line.split("\t")
+            if len(fields) != 2:
+                continue
+
+            word = fields[0]
+            tempUnits = fields[1].split(" ")
+            units = tempUnits[1:]
+
+            for cacheKey in list(self._emojiCached.keys()):
+                if cacheKey == word:
+                    units = [
+                        re.sub(" ", "&nbsp;", x) for x in self._emojiCached[cacheKey]
+                    ]
+                    del self._emojiCached[cacheKey]
+                    logger.info("重写表情: {word} -> {units}", word=word, units=units)
+
+            if len(units) != 0:
+                # ? 忽略空列表，即表示删除此行
+                writeList.append(f"{word}\t{word} {' '.join(units)}")
+
+        for cacheKey in self._emojiCached:
+            if len(self._emojiCached[cacheKey]) != 0:
+                units = [re.sub(" ", "&nbsp;", x) for x in self._emojiCached[cacheKey]]
+                logger.info("新增表情: {word} -> {units}", word=cacheKey, units=units)
+                writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
+
+        with io.open(emojiFile, mode="w", newline="\n") as f:
+            for line in writeList:
+                f.write(line + "\n")
+        logger.info("重写表情码表完成")
+
+    def fileChecker(self) -> str:
+        """文件存在性检查器
+
+        Returns:
+            str: 所不存在的文件路径
+        """
+        for key in self._tigressFiles:
+            filepath = self._tigressFiles[key]
+            if not os.path.exists(filepath):
+                return filepath
+        return ""
+
+    def encode(self, word: str) -> EncodeResult:
+        """编码词条
+
+        Args:
+            word (str): 词条内容
+
+        Returns:
+            str: 编码结果
+        """
+        cleanWord = self._getCleanWord(word)
+        newWordLen = len(cleanWord)
+
+        if newWordLen == 0:
+            return {
+                "cleanWord": "",
+                "isEnglish": False,
+                "code": "",
+                "weight": 0,
+                "range": False,
+            }
+
+        isEnglish = isPureEnglish(cleanWord)  # 是否为英文单词
+        if isEnglish:
+            self._parseEnglish()
+        else:
+            self._parseMain()
+
+        newCode = ""
+        weight = 0
+        if isEnglish:
+            # 英文单词
+            newCode = cleanWord
+        elif newWordLen == 1:
+            # 单字
+            newCode = self._getCode(cleanWord, 4)
+        elif newWordLen == 2:
+            # 二字词组
+            newCode = self._getCode(cleanWord[0], 2) + self._getCode(cleanWord[1], 2)
+        elif newWordLen == 3:
+            # 三字词组
+            newCode = (
+                self._getCode(cleanWord[0], 1)
+                + self._getCode(cleanWord[1], 1)
+                + self._getCode(cleanWord[2], 2)
+            )
+        else:
+            # 多字词组
+            newCode = (
+                self._getCode(cleanWord[0], 1)
+                + self._getCode(cleanWord[1], 1)
+                + self._getCode(cleanWord[2], 1)
+                + self._getCode(cleanWord[-1], 1)
+            )
+
+        if not isEnglish and newCode and not newCode in self._codeDict:
+            weight = 255
+
+        if isEnglish:
+            logger.debug("编码英文单词: {word} | 编码: {code}", word=word, code=newCode)
+        else:
+            logger.debug(
+                "编码词条: {word}({code})",
+                word=word,
+                code=newCode,
+            )
+
+        return {
+            "cleanWord": cleanWord,
+            "isEnglish": isEnglish,
+            "code": newCode,
+            "weight": weight,
+            "range": self._getRange(cleanWord),
         }
 
-        lines = self.read_file(self.tigress_characters_file)
-        logger.debug("开始重写单字码表: {}", self.tigress_characters_file)
-        in_header = True
-        columns_scope = False
-        for line in lines:
-            item = line.strip()
-            if in_header:
-                source_content.append(line)
-                if item == "...":
-                    in_header = False
-                    continue
-
-                if item == "columns:":
-                    columns_scope = True
-                    continue
-
-                if columns_scope:
-                    if parse_columns(tigress_characters_columns_dict, item):
-                        format_str = get_format_str(tigress_characters_columns_dict)
-                        columns_scope = False
-            else:
-                fields = item.split("\t")
-                if len(fields) < 3:
-                    continue
-                word = fields[tigress_characters_columns_dict["text"]]
-                code = fields[tigress_characters_columns_dict["code"]]
-                weight = fields[tigress_characters_columns_dict["weight"]]
-
-                state = False
-                for cache_item in self.characters_cached:
-                    if cache_item["word"] == word and cache_item["code"] == code:
-                        input = format_str.format(
-                            text=word, code=code, weight=cache_item["weight"]
-                        )
-                        if len(fields) == 4:
-                            # ? 补全造词码部分
-                            input += "\t" + fields[3]
-                        characters_lines.append(input)
-                        self.characters_cached.remove(cache_item)
-                        state = True
-                        logger.info(
-                            "将 {word}({code}) 的字频由 {old} 替换为 {new}",
-                            word=word,
-                            code=code,
-                            old=weight,
-                            new=cache_item["weight"],
-                        )
-                if not state:
-                    input = format_str.format(text=word, code=code, weight=weight)
-                    if len(fields) == 4:
-                        # ? 补全造词码部分
-                        input += "\t" + fields[3]
-                    characters_lines.append(input)
-
-        if len(self.characters_cached) > 0:
-            for cache_item in self.characters_cached:
-                input = format_str.format(
-                    text=cache_item["word"],
-                    code=cache_item["code"],
-                    weight=cache_item["weight"],
-                )
-                characters_lines.append(input)
-                logger.info("新增单字: {input}", input=input)
-
-        with io.open(self.tigress_characters_file, mode="w", newline="\n") as f:
-            f.write("# encoding: utf-8\n# 虎码单字码表\n\n")
-            for line in source_content:
-                f.write(line + "\n")
-            for line in characters_lines:
-                f.write("\n" + line)
-        logger.info("重写单字码表完成")
-
-    def handle_engligh(self) -> None:
-        """处理英文词条"""
-        logger.debug("开始重写英文词条")
-        source_content: list[str] = []
-        english_list: list[EnglishUnit] = []
-        cache_list: list[EnglishUnit] = []
-
-        for item in self.english_cached:
-            word = item["word"]
-            temp_code = item["code"]
-            while True:
-                cache_list.append({"word": word, "code": temp_code})
-                new_code = temp_code[0] + temp_code[1:].lower()
-                if new_code == temp_code:
-                    new_code = temp_code.lower()
-                    if new_code == temp_code:
-                        break
-
-                temp_code = new_code
-
-        lines = self.read_file(self.english_file)
-        in_header = True
-        for line in lines:
-            item = line.strip()
-            if in_header:
-                source_content.append(line)
-                if item == "...":
-                    in_header = False
-                    continue
-            else:
-                fields = item.split("\t")
-                if len(fields) < 2:
-                    continue
-                word = fields[0]
-                code = fields[1]
-
-                state = False
-                for cache_item in cache_list:
-                    if cache_item["word"] == word and cache_item["code"] == code:
-                        english_list.append(cache_item)
-                        cache_list.remove(cache_item)
-                        state = True
-                        logger.info(
-                            "忽略 {word}({code})",
-                            word=word,
-                            code=code,
-                        )
-                if not state:
-                    english_list.append({"word": word, "code": code})
-
-        if len(cache_list) > 0:
-            for item in cache_list:
-                word = item["word"]
-                code = item["code"]
-                english_list.append({"word": word, "code": code})
-                logger.info("新增英文词条: {word}({code})", word=word, code=code)
-
-        with io.open(self.english_file, mode="w", newline="\n") as f:
-            f.write("# encoding: utf-8\n# 英文单词码表\n\n")
-            for line in source_content:
-                f.write(line + "\n")
-            for item in english_list:
-                input = f"{item["word"]}\t{item["code"]}"
-                f.write("\n" + input)
-        logger.info("重写英文单词码表完成")
-
-    def patch_charset(self) -> None:
-        """处理常用字集码表"""
-        logger.debug("开始处理字集码表: {}", self.charset_file)
-        with io.open(self.charset_file, mode="a+", newline="\n") as f:
-            f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
-            content = f.read()
-
-            # 移动到文件末尾以准备写入
-            f.seek(0, 2)
-
-            # 检查最后一行是否以换行符结束
-            if not content.endswith("\n"):
-                f.write("\n")
-
-            for cache in self.charset_cached:
-                input = cache + "\tt"
-                f.write(input + "\n")
-                logger.info(
-                    "插入新行: {input}",
-                    input=input,
-                )
-        logger.info("处理字集码表完成")
-
-    def read_file(self, path: str) -> list[str]:
-        """读取文件至列表，行尾不含换行符，自动过滤掉空行和以 `#` 开头的项
+    def simple(self, word: str) -> EncodeResult:
+        """简码编码词条
 
         Args:
-            path (str): 文件路径
+            word (str): 词条内容
 
         Returns:
-            list[str]: 行内容列表
+            EncodeResult: 编码结果
         """
-        try:
-            with io.open(path, mode="r", encoding="utf-8") as f:
-                read_list = f.read().splitlines()  # 不读入行尾的换行符
-                filtered_list = [
-                    item for item in read_list if item and not item.startswith("#")
-                ]
-                return filtered_list
-        except FileExistsError:
-            logger.error("尝试处理不存在的文件: {}", path)
-        except PermissionError:
-            logger.error("没有权限访问该文件: {}", path)
-        except IOError:
-            logger.error("I/O 错误: {}", path)
-        except ValueError:
-            logger.error("值错误: {}", path)
+        cleanWord = self._getCleanWord(word)
+        newWordLen = len(cleanWord)
 
+        if newWordLen == 0:
+            return {
+                "cleanWord": "",
+                "isEnglish": False,
+                "code": "",
+                "weight": 0,
+                "range": False,
+            }
+
+        isEnglish = isPureEnglish(cleanWord)  # 是否为英文单词
+        if isEnglish:
+            self._parseEnglish()
+        else:
+            self._parseMain()
+
+        newCode = ""
+        weight = 0
+
+        if isEnglish:
+            # 英文单词
+            newCode = cleanWord.lower()  # 小写化
+        elif newWordLen == 1:
+            # 单字
+            newCode = self._getCode(cleanWord, 1)  # 只取首码
+        elif newWordLen == 2:
+            # 二字词组
+            newCode = self._getCode(cleanWord[0], 1) + self._getCode(cleanWord[1], 1)
+        elif newWordLen == 3:
+            # 三字词组
+            newCode = (
+                self._getCode(cleanWord[0], 1)
+                + self._getCode(cleanWord[1], 1)
+                + self._getCode(cleanWord[2], 1)
+            )
+        else:
+            # 多字词组
+            newCode = (
+                self._getCode(cleanWord[0], 1)
+                + self._getCode(cleanWord[1], 1)
+                + self._getCode(cleanWord[2], 1)
+                + self._getCode(cleanWord[-1], 1)
+            )
+
+        if not isEnglish and newCode and not newCode in self._codeDict:
+            weight = 255
+
+        if isEnglish:
+            logger.debug("英文单词简码: {word} | 编码: {code}", word=word, code=newCode)
+        else:
+            logger.debug(
+                "简码词条: {word}({code})",
+                word=word,
+                code=newCode,
+            )
+
+        return {
+            "cleanWord": cleanWord,
+            "isEnglish": isEnglish,
+            "code": newCode,
+            "weight": weight,
+            "range": self._getRange(cleanWord),
+        }
+
+    def query(self, code: str, isEnglish: bool) -> list[CodeTableUnit]:
+        """查询输入编码的重码详情
+
+        Args:
+            code (str): 输入编码
+            isEnglish (bool): 是否为英文
+
+        Returns:
+            list[CodeTableUnit]: 重码详情
+        """
+        if len(code) == 0:
+            return []
+
+        results: list[CodeTableUnit] = []
+        if isEnglish:
+            if code in self._englishDict:
+                for item in self._englishDict[code]:
+                    results.append(
+                        {
+                            "word": item,
+                            "weight": 0,
+                            "source": "english",
+                            "range": True,
+                        }
+                    )
+        else:
+            self._parseMain()
+            if code in self._codeDict:
+                # 降序排序
+                self._codeDict[code].sort(key=lambda item: item["weight"], reverse=True)
+                for item in self._codeDict[code]:
+                    rangeState = self._getRange(self._getCleanWord(item["word"]))
+                    results.append(
+                        {
+                            **item,
+                            "range": rangeState,
+                        }
+                    )
+
+        return results
+
+    def nameQuery(self, name: str) -> list[str]:
+        """查询原名
+
+        Args:
+            name (str): 译名
+
+        Returns:
+            list[str]: 原名列表
+        """
+        self._parseName()
+        if name in self._nameDict:
+            return self._nameDict[name]
         return []
 
-    def get_clean_word(self, word: str) -> str:
-        """获取不带符号的字符串
+    def emojiQuery(self, name: str) -> list[str]:
+        """查询表情
 
         Args:
-            word (str): 源字符串
+            name (str): 表情名称
 
         Returns:
-            str: 不带符号的字符串
+            list[str]: 表情列表
         """
-        return word.translate(self.delete_chars_table)
+        self._parseEmoji()
+        if name in self._emojiDict:
+            return self._emojiDict[name]
+        return []
 
-    def writer(self) -> bool:
-        """写入器
+    def updateName(self, transName: str, oriNames: list[str]):
+        """更新名称列表
+
+        Args:
+            transName (str): 译名
+            oriNames (list[str]): 原名列表
+        """
+        self._nameCached[transName] = oriNames
+        self._nameDict[transName] = oriNames
+        logger.debug("更新原名缓存: {trans} -> {ori}", trans=transName, ori=oriNames)
+
+    def updateEmoji(self, emojiName: str, emojiList: list[str]):
+        """更新表情列表
+
+        Args:
+            emojiName (str): 表情名称
+            emojiList (list[str]): 表情列表
+        """
+        self._emojiCached[emojiName] = emojiList
+        self._emojiDict[emojiName] = emojiList
+        logger.debug("更新表情缓存: {name} -> {list}", name=emojiName, list=emojiList)
+
+    def findMaxWeight(self, code: str) -> int:
+        """获取编码的最大权重值
+
+        Args:
+            code (str): 编码
 
         Returns:
-            bool: 是否有实际写入内容
+            int: 权重值，未找到时为 `0`
         """
-        write_state = False
+        if code and code in self._codeDict:
+            # 降序排序
+            self._codeDict[code].sort(key=lambda item: item["weight"], reverse=True)
+            return self._codeDict[code][0]["weight"]
+        return 0
 
-        if len(self.characters_cached) > 0:
-            self.handle_tigress_characters()
-            write_state = True
-        if len(self.phrases_cached) > 0:
-            self.handle_tigress_phrases()
-            write_state = True
-        if len(self.extended_cached) > 0:
-            self.override_extended()
-            write_state = True
-        if len(self.charset_cached) > 0:
-            self.patch_charset()
-            write_state = True
-        if len(self.simp_cached) > 0 or len(self.charset_cached) > 0:
-            self.override_simp()
-            write_state = True
-        if len(self.pinyin_cached) > 0:
-            self.parse_pinyin(self.read_file(self.pinyin_file))
-            if len(self.pinyin_cached) > 0:
-                if self.append_lines_to_file(self.pinyin_file, self.pinyin_cached):
-                    write_state = True
-        if len(self.english_cached) > 0:
-            self.handle_engligh()
-            write_state = True
+    def findMinWeight(self, code: str) -> int:
+        """获取编码的最小权重值
 
-        return write_state
+        Args:
+            code (str): 编码
+
+        Returns:
+            int: 权重值，未找到时为 `0`
+        """
+        if code and code in self._codeDict:
+            # 升序排序
+            self._codeDict[code].sort(key=lambda item: item["weight"], reverse=False)
+            return self._codeDict[code][0]["weight"]
+        return 0
+
+    def add(self, word: str, code: str, weight: int) -> bool:
+        """添加词条
+
+        Args:
+            word (str): 词条内容
+            code (str): 编码
+            weight (int): 权重
+
+        Returns:
+            bool: 是否为三字词且非添加简码
+        """
+        cleanWord = self._getCleanWord(word)
+        isEnglish = isPureEnglish(cleanWord)  # 是否为英文单词
+
+        if isEnglish:
+            # 缓存至英文表中
+            self._englishCached.append({"word": word, "code": code})
+            if code in self._englishDict:
+                self._englishDict[code].append(word)
+            else:
+                self._englishDict[code] = [word]
+            logger.debug("缓存至英文码表: {word}({code})", word=word, code=code)
+        elif cleanWord and code:
+            source = self._mainSourceName
+            isSimp = len(cleanWord) > 2 and len(code) < 4  # 是否为简词
+
+            if isSimp:
+                # 缓存至简词表中
+                self._simpleCached.append(
+                    {"word": word, "code": code, "weight": weight}
+                )
+                logger.debug(
+                    "缓存至简词码表: {word}({code}) - {weight}",
+                    word=word,
+                    code=code,
+                    weight=weight,
+                )
+                source = self._simpleSourceName
+            else:
+                isHandle = False
+                if code in self._codeDict:
+                    for unit in self._codeDict[code]:
+                        if word == unit["word"]:
+                            if unit["source"] == "tigress_phrases":
+                                self._phrasesCached.append(
+                                    {
+                                        "word": word,
+                                        "code": code,
+                                        "weight": weight,
+                                    }
+                                )
+                                logger.debug(
+                                    "缓存至词组码表: {word}({code}) - {weight}",
+                                    word=word,
+                                    code=code,
+                                    weight=weight,
+                                )
+                                source = self._phrasesSourceName
+                                isHandle = True
+                            elif unit["source"] == "tigress_characters":
+                                self._charactersCached.append(
+                                    {
+                                        "word": word,
+                                        "code": code,
+                                        "weight": weight,
+                                    }
+                                )
+                                logger.debug(
+                                    "缓存至单字码表: {word}({code}) - {weight}",
+                                    word=word,
+                                    code=code,
+                                    weight=weight,
+                                )
+                                source = self._charactersSourceName
+                                isHandle = True
+                            break
+
+                if not isHandle:
+                    self._tigressCached.append(
+                        {
+                            "word": word,
+                            "code": code,
+                            "weight": weight,
+                        }
+                    )
+                    logger.debug(
+                        "缓存至主码表: {word}({code}) - {weight}",
+                        word=word,
+                        code=code,
+                        weight=weight,
+                    )
+
+            # 更新当前字典
+            if code in self._codeDict:
+                exist = False
+                for unit in self._codeDict[code]:
+                    if word == unit["word"]:
+                        unit["weight"] = weight
+                        unit["source"] = source
+                        exist = True
+                        break
+                if not exist:
+                    self._codeDict[code].append(
+                        {
+                            "word": word,
+                            "weight": weight,
+                            "source": source,
+                        }
+                    )
+
+            for ch in cleanWord:
+                if not self._getRange(ch):
+                    self._charsetCached.add(ch)
+                    self._charset.add(ch)
+                    logger.debug("缓存至字集码表: {word}", word=ch)
+
+        return not isEnglish and not isSimp and len(cleanWord) == 3
+
+    def writer(self) -> int:
+        """码表文件写入器
+
+        Returns:
+            int: 状态码，`0` 表示有常规写入；`3` 表示无实际写入操作
+        """
+        writeState = False
+
+        if len(self._englishCached) > 0:
+            self._writeEnglish()
+            writeState = True
+        if len(self._charsetCached) > 0:
+            self._writeCharset()
+            writeState = True
+        if len(self._charactersCached) > 0:
+            self._writeCharacters()
+            writeState = True
+        if len(self._phrasesCached) > 0:
+            self._writePhrases()
+            writeState = True
+        if len(self._simpleCached) > 0 or len(self._charsetCached) > 0:
+            self._writeSimple()
+            writeState = True
+        if len(self._tigressCached) > 0:
+            self._writeMain()
+            writeState = True
+        if len(self._nameCached) > 0:
+            self._writeName()
+            writeState = True
+        if len(self._emojiCached) > 0:
+            self._writeEmoji()
+            writeState = True
+
+        return 0 if writeState else 3
 
 
-def is_pure_english(text: str) -> bool:
-    """判断文本是否为纯英文"""
+class AdderController(QObject):
+    """控制器，继承 `QObject` 以便连接信号/槽"""
+
+    def __init__(self, model: CalcModel, view: AdderWindow) -> None:
+        super().__init__()
+        self._model = model
+        self._view = view
+
+        self._view.closeSignal.connect(self._handleCloseEvent)  # 监听关闭信号
+        self._view.encodeButton.clicked.connect(self._handleEncodeEvent)
+        self._view.addButton.clicked.connect(self._handleAddEvent)
+        self._view.queryButton.clicked.connect(self._handleQueryEvent)
+        self._view.simpleButton.clicked.connect(self._handleSimpleEvent)
+        self._view.topButton.clicked.connect(self._handleTopEvent)
+        self._view.maxButton.clicked.connect(self._handleMaxEvent)
+        self._view.minButton.clicked.connect(self._handleMinEvent)
+        self._view.nameQueryButton.clicked.connect(self._handleNameQueryEvent)
+        self._view.nameDoneButton.clicked.connect(self._handleNameDoneEvent)
+        self._view.emojiQueryButton.clicked.connect(self._handleEmojiQueryEvent)
+        self._view.emojiDoneButton.clicked.connect(self._handleEmojiDoneEvent)
+
+    def _handleCloseEvent(self):
+        """处理关闭事件"""
+        exitCode = self._model.writer()
+        logger.info("程序结束运行，退出代码: {}", exitCode)
+        adderApp.exit(exitCode)
+
+    def _handleAddEvent(self):
+        """处理添加事件"""
+        word = self._view.getWord()
+        code = self._view.getCode()
+        weight = self._view.getWeight()
+        if word and code:
+            autoEncodeThree = self._model.add(word, code, weight)
+            if autoEncodeThree:
+                info = self._model.simple(word)
+                self._view.setEncodeInfo(info)
+                results = self._model.query(info["code"], info["isEnglish"])
+                self._view.setTableData(results)
+                self._view.showMsg("添加成功并自动编码三简词")
+            else:
+                self._view.clear()
+                self._view.showMsg("添加成功")
+
+    def _handleEncodeEvent(self):
+        """处理词条编码事件"""
+        word = self._view.getWord()
+        info = self._model.encode(word)
+        self._view.setEncodeInfo(info)
+        if info["code"]:
+            results = self._model.query(info["code"], info["isEnglish"])
+            self._view.setTableData(results)
+            self._view.showMsg("编码成功")
+        else:
+            self._view.clear()
+            self._view.showMsg("未编码，请检查输入")
+
+    def _handleSimpleEvent(self):
+        """处理词条简码事件"""
+        word = self._view.getWord()
+        info = self._model.simple(word)
+        self._view.setEncodeInfo(info)
+        if info["code"]:
+            results = self._model.query(info["code"], info["isEnglish"])
+            self._view.setTableData(results)
+            self._view.showMsg("简码编码成功")
+        else:
+            self._view.clear()
+            self._view.showMsg("未编码，请检查输入")
+
+    def _handleQueryEvent(self):
+        """处理编码查询事件"""
+        code = self._view.getCode()
+        if code:
+            results = self._model.query(code, False)
+            self._view.setTableData(results)
+            self._view.showMsg("查询完成")
+        else:
+            self._view.clear()
+            self._view.showMsg("没有找到编码，请检查输入")
+
+    def _handleTopEvent(self):
+        """处理权重值置顶事件"""
+        code = self._view.getCode()
+        if code:
+            weight = self._model.findMaxWeight(code) + 512
+            self._view.setWeight(weight)
+            self._view.showMsg("已置顶词条")
+        else:
+            self._view.showMsg("没有找到编码，请检查输入")
+
+    def _handleMaxEvent(self):
+        """处理权重值最大化事件"""
+        code = self._view.getCode()
+        if code:
+            weight = self._model.findMaxWeight(code)
+            self._view.setWeight(weight)
+            self._view.showMsg("已最大化权重值")
+        else:
+            self._view.showMsg("没有找到编码，请检查输入")
+
+    def _handleMinEvent(self):
+        """处理权重值最小化事件"""
+        code = self._view.getCode()
+        if code:
+            weight = self._model.findMinWeight(code)
+            self._view.setWeight(weight)
+            self._view.showMsg("已最小化权重值")
+        else:
+            self._view.showMsg("没有找到编码，请检查输入")
+
+    def _handleNameQueryEvent(self):
+        """处理查询原名事件"""
+        name = self._view.getTransName()
+        results = self._model.nameQuery(name)
+        self._view.setNameTableData(results)
+        self._view.showMsg("查询原名完成")
+
+    def _handleNameDoneEvent(self):
+        """处理完成原名事件"""
+        transName = self._view.getTransName()
+        if transName:
+            oriNames = self._view.getNameTableData()
+            self._model.updateName(transName, oriNames)
+            self._view.clearName()
+            self._view.showMsg("完成原名更新")
+        else:
+            self._view.showMsg("译名为空，请检查输入")
+
+    def _handleEmojiQueryEvent(self):
+        """处理查询表情事件"""
+        emojiText = self._view.getEmojiText()
+        results = self._model.emojiQuery(emojiText)
+        self._view.setEmojiTableData(results)
+        self._view.showMsg("查询表情完成")
+
+    def _handleEmojiDoneEvent(self):
+        """处理完成表情事件"""
+        emojiText = self._view.getEmojiText()
+        if emojiText:
+            emojiList = self._view.getEmojiTableData()
+            self._model.updateEmoji(emojiText, emojiList)
+            self._view.clearEmoji()
+            self._view.showMsg("完成表情更新")
+        else:
+            self._view.showMsg("表情文本为空，请检查输入")
+
+
+@logger.catch
+def readFile(path: str, filterComment=True) -> list[str]:
+    """读取文件至列表，行尾不含换行符
+
+    Args:
+        path (str): 文件路径
+        filterComment (bool): 是否过滤掉空行和以 `#` 开头的项
+
+    Returns:
+        list[str]: 行内容列表
+    """
+    try:
+        with io.open(path, mode="r", encoding="utf-8") as f:
+            readList = f.read().splitlines()  # 不读入行尾的换行符
+            if filterComment:
+                readList = [
+                    item for item in readList if item and not item.startswith("#")
+                ]
+
+            return readList
+    except FileExistsError:
+        logger.error("尝试处理不存在的文件: {}", path)
+    except PermissionError:
+        logger.error("没有权限访问该文件: {}", path)
+    except IOError:
+        logger.error("I/O 错误: {}", path)
+    except ValueError:
+        logger.error("值错误: {}", path)
+    return []
+
+
+def getPinyin(word: str) -> str:
+    """获取词条拼音
+
+    Args:
+        word (str): 词条
+
+    Returns:
+        str: 空格分隔的拼音编码
+    """
+    pyList = lazy_pinyin(word, strict=False)
+    return " ".join([p for p in pyList if p.isalpha()]).lower()
+
+
+def getTonePinyin(word: str) -> str:
+    """获取词条的音调拼音
+
+    Args:
+        word (str): 词条
+
+    Returns:
+        str: `·` 分隔的音调拼音编码
+    """
+    pyList = lazy_pinyin(word, v_to_u=True, style=Style.TONE)
+    return "·".join([p for p in pyList if p.isalpha()]).lower()
+
+
+def getTableSource(filename: str) -> str:
+    """获取码表对应的源名称
+
+    Args:
+        filename (str): 码表名称
+
+    Returns:
+        str: 源名称
+    """
+    tableNameList = re.findall(r"([^/\\]+)\.dict\.yaml$", filename)
+    return tableNameList[1] if len(tableNameList) > 1 else filename
+
+
+def isPureEnglish(text: str) -> bool:
+    """判断文本是否为纯英文
+
+    Args:
+        text (str): 文本
+
+    Returns:
+        bool: 纯英文时为 `True`
+    """
     return bool(re.fullmatch(r"[A-Za-z]+", text))
 
 
-def str_to_int(input: str):
+def strToInt(input: str):
     """将字符串转换为整数，若无法转换则返回 `0`
 
     Args:
@@ -1288,112 +2225,9 @@ def str_to_int(input: str):
     return 0
 
 
-def parse_columns(columns: Columns, line: str) -> bool:
-    """解析列配置
-
-    Args:
-        columns (Columns): 列配置字典
-        line (str): 行内容
-    Returns:
-        bool: 是否已解析完
-    """
-    if line.startswith("- text"):
-        columns["text"] = max(cast(Iterable[int], columns.values())) + 1
-    elif line.startswith("- code"):
-        columns["code"] = max(cast(Iterable[int], columns.values())) + 1
-    elif line.startswith("- weight"):
-        columns["weight"] = max(cast(Iterable[int], columns.values())) + 1
-
-    return max(cast(Iterable[int], columns.values())) == 2
-
-
-def get_format_str(columns: Columns) -> str:
-    """获取格式化字符串"""
-    input_list: list[str] = []
-    for i in range(3):
-        if columns["text"] == i:
-            input_list.append("{text}")
-        elif columns["code"] == i:
-            input_list.append("{code}")
-        elif columns["weight"] == i:
-            input_list.append("{weight}")
-    format_str = "\t".join(input_list)
-    return format_str
-
-
-@logger.catch
-def parse_lines(
-    simple_dict: dict[str, str],
-    code_dict: dict[str, list[CodeUnit]],
-    lines: list[str],
-    table_name: str,
-) -> None:
-    """解析行内容列表为码表字典
-
-    Args:
-        simple_dict (dict[str, str]): 单字字典
-        code_dict (dict[str, CodeUnit]): 编码字典
-        lines (list[str]): 行内容列表
-        table_name (str): 码表名称
-    """
-    columns_dict: Columns = {"text": -1, "code": -1, "weight": -1}
-    in_header = True
-    columns_scope = False
-    for line in lines:
-        item = line.strip()
-        if in_header:
-            if item == "...":
-                in_header = False
-                continue
-
-            if item == "columns:":
-                columns_scope = True
-                continue
-
-            if columns_scope:
-                if parse_columns(columns_dict, item):
-                    columns_scope = False
-                    continue
-        else:
-            fields = item.split("\t")
-            if len(fields) < 3:
-                continue
-            word = fields[columns_dict["text"]]
-            code = fields[columns_dict["code"]]
-            weight = str_to_int(fields[columns_dict["weight"]])
-
-            # 处理单字字典
-            if len(word) == 1:
-                # 取全码
-                if word in simple_dict:
-                    if len(simple_dict[word]) < len(code):
-                        simple_dict[word] = code
-                else:
-                    simple_dict[word] = code
-
-            # 处理编码字典
-            if code in code_dict:
-                exist = False
-                for c in code_dict[code]:
-                    if c["word"] == word:
-                        # 覆盖同编码同词条项的权重
-                        c["weight"] = weight
-                        c["source"] = table_name
-                        exist = True
-                        break
-                if not exist:
-                    code_dict[code].append(
-                        {"word": word, "weight": weight, "source": table_name}
-                    )
-            else:
-                code_dict[code] = [
-                    {"word": word, "weight": weight, "source": table_name}
-                ]
-
-
 if __name__ == "__main__":
     # 启动参数
-    ap = argparse.ArgumentParser(description="虎码秃版加词器")
+    ap = argparse.ArgumentParser(description=f"猛击虎码加词器(v{APP_VERSION})")
     ap.add_argument("-l", "--log", action="store_true", help="记录日志")
     ap.add_argument("-w", "--work", required=False, help="自定义工作目录")
 
@@ -1401,34 +2235,41 @@ if __name__ == "__main__":
     if args["log"]:
         logger.add("logs/adder.log", level="TRACE", rotation="100 MB")
 
-    logger.info("程序开始运行")
+    logger.info(f"猛击虎码加词器(v{APP_VERSION})开始运行...")
 
     # 设定工作目录
-    work_dir = os.path.dirname(__file__)
+    workDir = os.path.dirname(__file__)
     if args["work"]:
         if os.path.exists(args["work"]) and os.path.isdir(args["work"]):
-            work_dir = args["work"]
+            workDir = args["work"]
         else:
             logger.warning("指定的工作目录不存在: {}", args["work"])
 
-    os.chdir(work_dir)
-    logger.info("工作目录: {}", work_dir)
+    os.chdir(workDir)
+    logger.info("工作目录: {}", workDir)
 
-    tigress_extended_dict_yaml = os.path.join(work_dir, "tigress.dict.yaml")
-    if not os.path.exists(tigress_extended_dict_yaml):
-        logger.error("没有找到用户扩展码表文件: {}", tigress_extended_dict_yaml)
-        logger.warning("缺失必要文件，程序结束运行，退出代码: {}", 1)
+    model = CalcModel(
+        workDir,
+        {
+            "tigressMain": "tigress.dict.yaml",
+            "tigressCharacters": "tigress_characters.dict.yaml",
+            "tigressPhrases": "tigress_phrases.dict.yaml",
+            "tigressSimple": "tigress_simple.dict.yaml",
+            "english": "english.dict.yaml",
+            "charset": "charset.dict.yaml",
+            "pinyin": "pinyin.dict.yaml",
+            "openccPinyin": "opencc/pinyin_phrases.txt",
+            "name": "opencc/name.txt",
+            "emoji": "opencc/emoji.txt",
+        },
+    )
+    errFile = model.fileChecker()
+    if len(errFile) > 0:
+        logger.error("没有找到码表文件: {}", errFile)
+        logger.error("缺失码表文件，程序结束运行，退出代码: {}", 1)
         sys.exit(1)  #! 退出程序
 
-    logger.info("显示程序窗口")
-    # 创建主窗口
-    root = tk.Tk()
-    app = App(root, work_dir)
-
-    # 运行主循环
-    root.mainloop()
-    exit_code = 3
-    if app.writer():
-        exit_code = 0
-    logger.info("程序结束运行，退出代码: {}", exit_code)
-    sys.exit(exit_code)
+    adderWindow = AdderWindow()
+    controller = AdderController(model=model, view=adderWindow)
+    adderWindow.show()
+    sys.exit(adderApp.exec())

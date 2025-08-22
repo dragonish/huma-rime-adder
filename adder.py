@@ -2197,7 +2197,7 @@ def getTableSource(filename: str) -> str:
         str: 源名称
     """
     tableNameList = re.findall(r"([^/\\]+)\.dict\.yaml$", filename)
-    return tableNameList[1] if len(tableNameList) > 1 else filename
+    return tableNameList[0] if len(tableNameList) > 0 else filename
 
 
 def isPureEnglish(text: str) -> bool:

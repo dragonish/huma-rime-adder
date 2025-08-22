@@ -91,6 +91,11 @@ class EnglishUnit(TypedDict):
     code: str
 
 
+class SymbolsUnit(TypedDict):
+    comment: str
+    symbols: list[str]
+
+
 class TigressFiles(TypedDict):
     tigressMain: str
     tigressSimple: str
@@ -102,6 +107,7 @@ class TigressFiles(TypedDict):
     english: str
     name: str
     emoji: str
+    symbols: str
 
 
 class ColumnsModel:
@@ -473,6 +479,7 @@ class AdderWindow(QMainWindow):
         self._createWordTab()
         self._createNameTab()
         self._createEmojiTab()
+        self._createSymbolsTab()
         self._createStatusBar()
 
     def _createWordTab(self):
@@ -613,6 +620,54 @@ class AdderWindow(QMainWindow):
         emojiWindow.setLayout(emojiLayout)
         self._tabWidget.addTab(emojiWindow, "表情")
 
+    def _createSymbolsTab(self):
+        """创建符号标签页"""
+        symbolsWindow = QWidget(self)
+        symbolsLayout = QGridLayout()
+
+        symbolsLayout.addWidget(QLabel("编码:"), 0, 0)
+        self._symbolsCodeInput = FixedWidthInput()
+        symbolsLayout.addWidget(self._symbolsCodeInput, 0, 1)
+        self.symbolsQueryButton = NoFoucsButton("查询")
+        self._symbolsCodeInput.returnPressed.connect(self.symbolsQueryButton.click)
+        symbolsLayout.addWidget(self.symbolsQueryButton, 0, 2)
+        self._clearSymbolsCodeButton = NoFoucsButton("清除")
+        self._clearSymbolsCodeButton.clicked.connect(self._clearSymbolsCode)
+        symbolsLayout.addWidget(self._clearSymbolsCodeButton, 0, 3)
+        self.symbolsDoneButton = NoFoucsButton("完成")
+        self.symbolsDoneButton.setStyleSheet(BUTTON_BLUE)
+        symbolsLayout.addWidget(self.symbolsDoneButton, 0, 4)
+        self._symbolsClearButton = NoFoucsButton("清空")
+        self._symbolsClearButton.setStyleSheet(BUTTON_RED)
+        self._symbolsClearButton.clicked.connect(self.clearSymbols)
+        symbolsLayout.addWidget(self._symbolsClearButton, 0, 5)
+
+        symbolsLayout.addWidget(QLabel("符号:"), 1, 0)
+        self._symbolsUnitInput = FixedWidthInput()
+        symbolsLayout.addWidget(self._symbolsUnitInput, 1, 1)
+        self._insertSymbolsButton = NoFoucsButton("插入")
+        self._symbolsUnitInput.returnPressed.connect(self._insertSymbolsButton.click)
+        self._insertSymbolsButton.clicked.connect(self._insertSymbols)
+        symbolsLayout.addWidget(self._insertSymbolsButton, 1, 2)
+        self._clearSymbolsUnitButton = NoFoucsButton("清除")
+        self._clearSymbolsUnitButton.clicked.connect(self._clearSymbolsUnit)
+        symbolsLayout.addWidget(self._clearSymbolsUnitButton, 1, 3)
+
+        symbolsLayout.addWidget(QLabel("注释:"), 2, 0)
+        self._symbolsCommentInput = FixedWidthInput()
+        symbolsLayout.addWidget(self._symbolsCommentInput, 2, 1)
+        self._clearSymbolsCommentButton = NoFoucsButton("清除")
+        self._clearSymbolsCommentButton.clicked.connect(self._clearSymbolsComment)
+        symbolsLayout.addWidget(self._clearSymbolsCommentButton, 2, 2)
+
+        symbolsLayout.addWidget(QLabel("列表:"), 3, 0)
+        self._symbolsTableModel = OpenCCTableModel("符号")
+        symbolsTableView = OpenCCTableView(self._symbolsTableModel)
+        symbolsLayout.addWidget(symbolsTableView, 3, 1, 1, 6)
+
+        symbolsWindow.setLayout(symbolsLayout)
+        self._tabWidget.addTab(symbolsWindow, "符号")
+
     def _createStatusBar(self):
         self._status = QStatusBar()
         self._status.setSizeGripEnabled(False)
@@ -662,6 +717,16 @@ class AdderWindow(QMainWindow):
         else:
             self.showMsg("表情为空，请检查输入")
 
+    def _insertSymbols(self) -> None:
+        """插入符号"""
+        symbol = self._symbolsUnitInput.text().strip()
+        if symbol:
+            self._symbolsTableModel.appendRow(symbol)
+            self._symbolsUnitInput.clear()
+            self.showMsg("已插入符号")
+        else:
+            self.showMsg("符号为空，请检查输入")
+
     def _clearEmoji(self) -> None:
         """清除表情输入框"""
         self._emojiInput.clear()
@@ -673,6 +738,18 @@ class AdderWindow(QMainWindow):
     def _clearEmojiText(self) -> None:
         """清除表情文本框内容"""
         self._emojiTextInput.clear()
+
+    def _clearSymbolsCode(self) -> None:
+        """清除符号编码输入框"""
+        self._symbolsCodeInput.clear()
+
+    def _clearSymbolsUnit(self) -> None:
+        """清除符号单元输入框"""
+        self._symbolsUnitInput.clear()
+
+    def _clearSymbolsComment(self) -> None:
+        """清除符号注释输入框"""
+        self._symbolsCommentInput.clear()
 
     def showMsg(self, msg: str) -> None:
         """设置状态栏内容"""
@@ -697,6 +774,13 @@ class AdderWindow(QMainWindow):
         self._emojiTextInput.clear()
         self._emojiInput.clear()
         self._emojiTableModel.clearData()
+
+    def clearSymbols(self) -> None:
+        """清空所有符号输入"""
+        self._symbolsCodeInput.clear()
+        self._symbolsUnitInput.clear()
+        self._symbolsCommentInput.clear()
+        self._symbolsTableModel.clearData()
 
     def getWord(self) -> str:
         """获取词条"""
@@ -754,6 +838,26 @@ class AdderWindow(QMainWindow):
         """获取表情列表数据"""
         return self._emojiTableModel.getData()
 
+    def getSymbolsCode(self) -> str:
+        """获取符号编码"""
+        return self._symbolsCodeInput.text().strip()
+
+    def setSymbolsTableData(self, data: list[str]):
+        """设置符号列表数据"""
+        self._symbolsTableModel.updateData(data)
+
+    def setSymbolsComment(self, comment: str):
+        """设置符号的注释"""
+        self._symbolsCommentInput.setText(comment)
+
+    def getSymbolsTableData(self) -> list[str]:
+        """获取符号列表数据"""
+        return self._symbolsTableModel.getData()
+
+    def getSymbolsComment(self) -> str:
+        """获取符号的注释"""
+        return self._symbolsCommentInput.text().strip()
+
 
 class CalcModel:
     """计算模型"""
@@ -798,11 +902,13 @@ class CalcModel:
         self._charset: set[str] = set()  # 字集集合
         self._nameDict: dict[str, list[str]] = {}  # 原名字典
         self._emojiDict: dict[str, list[str]] = {}  # 表情字典
+        self._symbolsDict: dict[str, SymbolsUnit] = {}  # 符号字典
 
         self._isParseTigress = False  # 是否已解析虎码码表
         self._isParseEnglish = False  # 是否已解析英文码表
         self._isParseName = False  # 是否已解析原名码表
         self._isParseEmoji = False  # 是否已解析表情码表
+        self._isParseSymbols = False  # 是否已解析符号码表
 
         self._tigressCached: list[CacheUnit] = []  # 虎码词条缓存
         self._simpleCached: list[CacheUnit] = []  # 简码缓存
@@ -812,6 +918,7 @@ class CalcModel:
         self._charsetCached: set[str] = set()  # 字集缓存
         self._nameCached: dict[str, list[str]] = {}  # 原名缓存
         self._emojiCached: dict[str, list[str]] = {}  # 表情缓存
+        self._symbolsCached: dict[str, SymbolsUnit] = {}  # 符号缓存
 
         self._deleteCharsTable = str.maketrans(
             "",
@@ -1004,6 +1111,46 @@ class CalcModel:
             self._emojiDict[word] = units[1:]
 
         logger.info("解析完毕，读取到 {} 条表情", len(self._emojiDict))
+
+    def _parseSymbols(self) -> None:
+        """解析符号码表文件"""
+        if self._isParseSymbols:
+            return
+        self._isParseSymbols = True
+
+        symbolsFile = self._tigressFiles["symbols"]
+        logger.info("开始解析符号码表: {}", symbolsFile)
+
+        lines = readFile(symbolsFile, False)
+        inShape = True
+        lastComment = ""
+        for line in lines:
+            item = line.strip()
+            if inShape:
+                if item == "symbols:":
+                    inShape = False
+                    continue
+            else:
+                if item.startswith("#"):
+                    lastComment = item[1:]
+                    continue
+                fields = item.split(": ")
+                if len(fields) != 2:
+                    lastComment = ""
+                    continue
+                wordList = re.findall(r"'/([a-zA-Z0-9]+)'", fields[0])
+                if len(wordList) == 0:
+                    lastComment = ""
+                    continue
+                word = wordList[0]
+                units = [ele.strip() for ele in fields[1].strip(" []").split(",")]
+                self._symbolsDict[word] = {
+                    "comment": lastComment,
+                    "symbols": units,
+                }
+                lastComment = ""
+
+        logger.info("解析完毕，读取到 {} 条符号", len(self._symbolsDict))
 
     def _parseEnglish(self) -> None:
         """解析英文码表内容为英文字典"""
@@ -1546,6 +1693,77 @@ class CalcModel:
                 f.write(line + "\n")
         logger.info("重写表情码表完成")
 
+    def _writeSymbols(self):
+        """重写符号码表文件"""
+        symbolsFile = self._tigressFiles["symbols"]
+        writeList: list[str] = []
+
+        logger.info("开始重写符号码表: {}", symbolsFile)
+        lines = readFile(symbolsFile, False)
+        inShape = True
+        lastComment = ""
+        for line in lines:
+            item = line.strip()
+            if inShape:
+                writeList.append(line)
+                if item == "symbols:":
+                    inShape = False
+                    continue
+            elif item.startswith("#"):
+                lastComment = item[1:]
+                continue
+            else:
+                fields = item.split(": ")
+                if len(fields) != 2:
+                    writeList.append(line)
+                    lastComment = ""
+                    continue
+                wordList = re.findall(r"'/([a-zA-Z0-9]+)'", fields[0])
+                if len(wordList) == 0:
+                    writeList.append(line)
+                    lastComment = ""
+                    continue
+                word = wordList[0]
+                units = [ele.strip() for ele in fields[1].strip(" []").split(",")]
+
+                for cacheKey in list(self._symbolsCached.keys()):
+                    if cacheKey == word:
+                        units = self._symbolsCached[cacheKey].get("symbols")
+                        lastComment = self._symbolsCached[cacheKey].get("comment")
+                        del self._symbolsCached[cacheKey]
+                        logger.info(
+                            "重写符号: {word} -> {units} | 注释: {comment}",
+                            word=word,
+                            units=units,
+                            comment=lastComment,
+                        )
+
+                if len(units) != 0:
+                    # ? 忽略空列表，即表示删除此行
+                    if lastComment:
+                        writeList.append(f"#{lastComment}")
+                    writeList.append(f"    '/{word}': [ {', '.join(units)} ]")
+                lastComment = ""
+
+        for cacheKey in self._symbolsCached:
+            units = self._symbolsCached[cacheKey].get("symbols")
+            if len(units) != 0:
+                lastComment = self._symbolsCached[cacheKey].get("comment")
+                if lastComment:
+                    writeList.append(f"#{lastComment}")
+                writeList.append(f"    '/{cacheKey}': [ {', '.join(units)} ]")
+                logger.info(
+                    "新增符号: {word} -> {units} | 注释: {comment}",
+                    word=cacheKey,
+                    units=units,
+                    comment=lastComment,
+                )
+
+        with io.open(symbolsFile, mode="w", newline="\n") as f:
+            for line in writeList:
+                f.write(line + "\n")
+        logger.info("重写符号码表完成")
+
     def fileChecker(self) -> str:
         """文件存在性检查器
 
@@ -1776,6 +1994,20 @@ class CalcModel:
             return self._emojiDict[name]
         return []
 
+    def symbolsQuery(self, name: str) -> SymbolsUnit:
+        """查询符号
+
+        Args:
+            name (str): 符号编码
+
+        Returns:
+            SymbolsUnit: 符号信息
+        """
+        self._parseSymbols()
+        if name in self._symbolsDict:
+            return self._symbolsDict[name]
+        return {"comment": "", "symbols": []}
+
     def updateName(self, transName: str, oriNames: list[str]):
         """更新名称列表
 
@@ -1797,6 +2029,23 @@ class CalcModel:
         self._emojiCached[emojiName] = emojiList
         self._emojiDict[emojiName] = emojiList
         logger.debug("更新表情缓存: {name} -> {list}", name=emojiName, list=emojiList)
+
+    def updateSymbols(self, code: str, comment: str, symbols: list[str]):
+        """更新符号列表
+
+        Args:
+            code (str): 符号编码
+            symbols (list[str]): 符号列表
+        """
+        symbol: SymbolsUnit = {"comment": comment, "symbols": symbols}
+        self._symbolsCached[code] = symbol
+        self._symbolsDict[code] = symbol
+        logger.debug(
+            "更新符号缓存: {code} -> {list} | 注释: {comment}",
+            code=code,
+            list=symbols,
+            comment=comment,
+        )
 
     def findMaxWeight(self, code: str) -> int:
         """获取编码的最大权重值
@@ -1978,6 +2227,9 @@ class CalcModel:
         if len(self._emojiCached) > 0:
             self._writeEmoji()
             writeState = True
+        if len(self._symbolsCached) > 0:
+            self._writeSymbols()
+            writeState = True
 
         return 0 if writeState else 3
 
@@ -2002,6 +2254,8 @@ class AdderController(QObject):
         self._view.nameDoneButton.clicked.connect(self._handleNameDoneEvent)
         self._view.emojiQueryButton.clicked.connect(self._handleEmojiQueryEvent)
         self._view.emojiDoneButton.clicked.connect(self._handleEmojiDoneEvent)
+        self._view.symbolsQueryButton.clicked.connect(self._handleSymbolsQueryEvent)
+        self._view.symbolsDoneButton.clicked.connect(self._handleSymbolsDoneEvent)
 
     def _handleCloseEvent(self):
         """处理关闭事件"""
@@ -2128,6 +2382,26 @@ class AdderController(QObject):
             self._view.showMsg("完成表情更新")
         else:
             self._view.showMsg("表情文本为空，请检查输入")
+
+    def _handleSymbolsQueryEvent(self):
+        """处理查询符号事件"""
+        symbolCode = self._view.getSymbolsCode()
+        result = self._model.symbolsQuery(symbolCode)
+        self._view.setSymbolsTableData(result["symbols"])
+        self._view.setSymbolsComment(result["comment"])
+        self._view.showMsg("查询符号完成")
+
+    def _handleSymbolsDoneEvent(self):
+        """处理完成符号事件"""
+        code = self._view.getSymbolsCode()
+        if code:
+            symbols = self._view.getSymbolsTableData()
+            comment = self._view.getSymbolsComment()
+            self._model.updateSymbols(code, comment, symbols)
+            self._view.clearSymbols()
+            self._view.showMsg("完成符号更新")
+        else:
+            self._view.showMsg("符号编码为空，请检查输入")
 
 
 @logger.catch
@@ -2262,6 +2536,7 @@ if __name__ == "__main__":
             "openccPinyin": "opencc/pinyin_phrases.txt",
             "name": "opencc/name.txt",
             "emoji": "opencc/emoji.txt",
+            "symbols": "symbols.yaml",
         },
     )
     errFile = model.fileChecker()

@@ -570,7 +570,7 @@ class AdderWindow(QMainWindow):
         self._tabWidget.addTab(nameWindow, "原名")
 
     def _createEmojiTab(self):
-        """创建 Emoji 标签页"""
+        """创建表情标签页"""
         emojiWindow = QWidget(self)
         emojiLayout = QGridLayout()
 

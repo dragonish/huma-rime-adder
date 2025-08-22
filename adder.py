@@ -241,10 +241,11 @@ class WordTableModel(QAbstractTableModel):
 class OpenCCTableModel(QAbstractTableModel):
     """OpenCC 配置的表格模式"""
 
-    def __init__(self, colName: str) -> None:
+    def __init__(self, colName: str, replaceSpace=False) -> None:
         super().__init__()
         self._data: list[str] = []
         self._colName = colName
+        self._replaceSpace = replaceSpace
 
     def rowCount(self, parent=None) -> int:
         return len(self._data)
@@ -256,7 +257,9 @@ class OpenCCTableModel(QAbstractTableModel):
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         value = self._data[index.row()]
-        return re.sub(r"&nbsp;", " ", value)
+        if self._replaceSpace:
+            return re.sub(r"&nbsp;", " ", value)
+        return value
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if role != Qt.ItemDataRole.DisplayRole:
@@ -562,7 +565,7 @@ class AdderWindow(QMainWindow):
         nameLayout.addWidget(self._clearOriNameButton, 1, 3)
 
         nameLayout.addWidget(QLabel("原名:"), 2, 0)
-        self._nameTableModel = OpenCCTableModel("原名")
+        self._nameTableModel = OpenCCTableModel("原名", True)
         nameTableView = OpenCCTableView(self._nameTableModel)
         nameLayout.addWidget(nameTableView, 2, 1, 1, 6)
 
@@ -1524,9 +1527,7 @@ class CalcModel:
 
             for cacheKey in list(self._emojiCached.keys()):
                 if cacheKey == word:
-                    units = [
-                        re.sub(" ", "&nbsp;", x) for x in self._emojiCached[cacheKey]
-                    ]
+                    units = self._emojiCached[cacheKey]
                     del self._emojiCached[cacheKey]
                     logger.info("重写表情: {word} -> {units}", word=word, units=units)
 
@@ -1535,8 +1536,8 @@ class CalcModel:
                 writeList.append(f"{word}\t{word} {' '.join(units)}")
 
         for cacheKey in self._emojiCached:
-            if len(self._emojiCached[cacheKey]) != 0:
-                units = [re.sub(" ", "&nbsp;", x) for x in self._emojiCached[cacheKey]]
+            units = self._emojiCached[cacheKey]
+            if len(units) != 0:
                 writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
                 logger.info("新增表情: {word} -> {units}", word=cacheKey, units=units)
 

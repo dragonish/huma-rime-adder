@@ -1497,8 +1497,8 @@ class CalcModel:
         for cacheKey in self._nameCached:
             if len(self._nameCached[cacheKey]) != 0:
                 units = [re.sub(" ", "&nbsp;", x) for x in self._nameCached[cacheKey]]
-                logger.info("新增原名: {word} -> {units}", word=cacheKey, units=units)
                 writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
+                logger.info("新增原名: {word} -> {units}", word=cacheKey, units=units)
 
         with io.open(nameFile, mode="w", newline="\n") as f:
             for line in writeList:
@@ -1537,8 +1537,8 @@ class CalcModel:
         for cacheKey in self._emojiCached:
             if len(self._emojiCached[cacheKey]) != 0:
                 units = [re.sub(" ", "&nbsp;", x) for x in self._emojiCached[cacheKey]]
-                logger.info("新增表情: {word} -> {units}", word=cacheKey, units=units)
                 writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
+                logger.info("新增表情: {word} -> {units}", word=cacheKey, units=units)
 
         with io.open(emojiFile, mode="w", newline="\n") as f:
             for line in writeList:

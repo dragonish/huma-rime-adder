@@ -36,7 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.1.2"
 
 WINDOW_WIDTH = 520
 WINDOW_HEIGHT = 400

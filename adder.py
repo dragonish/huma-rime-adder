@@ -2155,19 +2155,34 @@ class CalcModel:
                             break
 
                 if not isHandle:
-                    self._tigressCached.append(
-                        {
-                            "word": word,
-                            "code": code,
-                            "weight": weight,
-                        }
-                    )
-                    logger.debug(
-                        "缓存至主码表: {word}({code}) - {weight}",
-                        word=word,
-                        code=code,
-                        weight=weight,
-                    )
+                    if len(word) == 1:
+                        self._charactersCached.append(
+                            {
+                                "word": word,
+                                "code": code,
+                                "weight": weight,
+                            }
+                        )
+                        logger.debug(
+                            "缓存至单字码表: {word}({code}) - {weight}",
+                            word=word,
+                            code=code,
+                            weight=weight,
+                        )
+                    else:
+                        self._tigressCached.append(
+                            {
+                                "word": word,
+                                "code": code,
+                                "weight": weight,
+                            }
+                        )
+                        logger.debug(
+                            "缓存至主码表: {word}({code}) - {weight}",
+                            word=word,
+                            code=code,
+                            weight=weight,
+                        )
 
             # 更新当前字典
             if code in self._codeDict:

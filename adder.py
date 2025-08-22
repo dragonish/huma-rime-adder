@@ -530,8 +530,8 @@ class AdderWindow(QMainWindow):
         wordTableView = QTableView()
         self._wordTableModel = WordTableModel()
         wordTableView.setModel(self._wordTableModel)
-        wordTableView.setColumnWidth(0, 150)
-        wordTableView.setColumnWidth(2, 135)
+        wordTableView.setColumnWidth(0, 145)
+        wordTableView.setColumnWidth(2, 120)
         wordTableView.setColumnWidth(3, 40)
         wordLayout.addWidget(wordTableView, 3, 1, 1, 6)
 

@@ -511,6 +511,8 @@ class AdderWindow(QMainWindow):
         wordLayout.addWidget(self.queryButton, 1, 2)
         self.simpleButton = NoFoucsButton("简码")
         wordLayout.addWidget(self.simpleButton, 1, 3)
+        self.indentButton = NoFoucsButton("缩进")
+        wordLayout.addWidget(self.indentButton, 1, 4)
 
         wordLayout.addWidget(QLabel("权重:"), 2, 0)
         self._weightInput = QSpinBox()
@@ -789,6 +791,10 @@ class AdderWindow(QMainWindow):
     def getCode(self) -> str:
         """获取编码"""
         return self._codeInput.text().strip()
+
+    def setCode(self, code: str) -> None:
+        """设置编码"""
+        self._codeInput.setText(code)
 
     def getWeight(self) -> int:
         """获取权重"""
@@ -2262,6 +2268,7 @@ class AdderController(QObject):
         self._view.addButton.clicked.connect(self._handleAddEvent)
         self._view.queryButton.clicked.connect(self._handleQueryEvent)
         self._view.simpleButton.clicked.connect(self._handleSimpleEvent)
+        self._view.indentButton.clicked.connect(self._handleIndentEvent)
         self._view.topButton.clicked.connect(self._handleTopEvent)
         self._view.maxButton.clicked.connect(self._handleMaxEvent)
         self._view.minButton.clicked.connect(self._handleMinEvent)
@@ -2337,6 +2344,19 @@ class AdderController(QObject):
         else:
             self._view.clear()
             self._view.showMsg("没有找到编码，请检查输入")
+
+    def _handleIndentEvent(self):
+        """处理缩进查询事件"""
+        code = self._view.getCode()
+        indentCode = code[:-1]
+        if indentCode:
+            self._view.setCode(indentCode)
+            results = self._model.query(indentCode, False)
+            self._view.setTableData(results)
+            self._view.showMsg("缩进查询完成")
+        else:
+            self._view.clear()
+            self._view.showMsg("已经变为空编码，请检查输入")
 
     def _handleTopEvent(self):
         """处理权重值置顶事件"""

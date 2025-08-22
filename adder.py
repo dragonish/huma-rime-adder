@@ -5,6 +5,7 @@ import sys
 import os
 import io
 import re
+import copy
 import argparse
 from typing import cast, Iterable, TypedDict
 from loguru import logger
@@ -398,7 +399,7 @@ class OpenCCTableModel(QAbstractTableModel):
 
     def getData(self):
         """获取数据"""
-        return self._data
+        return copy.deepcopy(self._data)
 
 
 class NoFoucsButton(QPushButton):
@@ -1983,7 +1984,7 @@ class CalcModel:
         """
         self._parseName()
         if name in self._nameDict:
-            return self._nameDict[name]
+            return copy.deepcopy(self._nameDict[name])
         return []
 
     def emojiQuery(self, name: str) -> list[str]:
@@ -1997,7 +1998,7 @@ class CalcModel:
         """
         self._parseEmoji()
         if name in self._emojiDict:
-            return self._emojiDict[name]
+            return copy.deepcopy(self._emojiDict[name])
         return []
 
     def symbolsQuery(self, name: str) -> SymbolsUnit:
@@ -2011,7 +2012,7 @@ class CalcModel:
         """
         self._parseSymbols()
         if name in self._symbolsDict:
-            return self._symbolsDict[name]
+            return copy.deepcopy(self._symbolsDict[name])
         return {"comment": "", "symbols": []}
 
     def updateName(self, transName: str, oriNames: list[str]):

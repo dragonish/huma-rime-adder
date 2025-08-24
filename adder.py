@@ -789,6 +789,10 @@ class AdderWindow(QMainWindow):
         """获取词条"""
         return self._wordInput.text().strip()
 
+    def setWord(self, word: str) -> None:
+        """设置词条"""
+        self._wordInput.setText(word)
+
     def getCode(self) -> str:
         """获取编码"""
         return self._codeInput.text().strip()
@@ -864,6 +868,10 @@ class AdderWindow(QMainWindow):
     def getSymbolsComment(self) -> str:
         """获取符号的注释"""
         return self._symbolsCommentInput.text().strip()
+
+    def switchToTab(self, index: int) -> None:
+        """切换至指定标签页"""
+        self._tabWidget.setCurrentIndex(index)
 
 
 class CalcModel:
@@ -2404,6 +2412,7 @@ class AdderController(QObject):
             self._model.updateName(transName, oriNames)
             self._view.clearName()
             self._view.showMsg("完成原名更新")
+            self._extraQuery(transName)
         else:
             self._view.showMsg("译名为空，请检查输入")
 
@@ -2422,6 +2431,7 @@ class AdderController(QObject):
             self._model.updateEmoji(emojiText, emojiList)
             self._view.clearEmoji()
             self._view.showMsg("完成表情更新")
+            self._extraQuery(emojiText)
         else:
             self._view.showMsg("表情文本为空，请检查输入")
 
@@ -2444,6 +2454,24 @@ class AdderController(QObject):
             self._view.showMsg("完成符号更新")
         else:
             self._view.showMsg("符号编码为空，请检查输入")
+
+    def _extraQuery(self, word: str):
+        """额外查询处理"""
+        info = self._model.encode(word)
+        if info["code"]:
+            results = self._model.query(info["code"], info["isEnglish"])
+            exists = any(item["word"] == word for item in results)
+            if not exists:
+                self._view.setWord(word)
+                self._view.setEncodeInfo(info)
+                if not info["isEnglish"] and len(results) > 0 and info["weight"] == 0:
+                    newWeight = results[-1]["weight"] - 10
+                    self._view.setWeight(newWeight if newWeight >= 0 else 0)
+                self._view.setTableData(results)
+                self._view.switchToTab(0)
+                self._view.showMsg("完成事件并为新词条编码")
+        else:
+            self._view.showMsg("完成事件但额外查询词条存在性异常")
 
 
 @logger.catch

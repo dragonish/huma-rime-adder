@@ -472,10 +472,13 @@ class OpenCCTableView(QTableView):
 class AdderWindow(QMainWindow):
     """加词器主窗口"""
 
-    closeSignal = pyqtSignal()  # 关闭信号
+    closeSignal = pyqtSignal(bool)  # 关闭信号，参数表示是否强制退出
 
     def __init__(self) -> None:
         super().__init__()
+
+        self._forceExitState = False
+
         self.setWindowTitle("猛击虎码加词器")
         iconData = base64.b64decode(ICON)
         pixmap = QPixmap()
@@ -488,6 +491,7 @@ class AdderWindow(QMainWindow):
         self._createNameTab()
         self._createEmojiTab()
         self._createSymbolsTab()
+        self._createOtherTab()
         self._createStatusBar()
 
     def _createWordTab(self):
@@ -678,6 +682,19 @@ class AdderWindow(QMainWindow):
         symbolsWindow.setLayout(symbolsLayout)
         self._tabWidget.addTab(symbolsWindow, "符号")
 
+    def _createOtherTab(self):
+        """创建其他标签页"""
+        otherWindow = QWidget(self)
+        otherLayout = QGridLayout()
+
+        forceExitButton = NoFoucsButton("强制退出")
+        forceExitButton.setStyleSheet(BUTTON_RED)
+        forceExitButton.clicked.connect(self._forceExit)
+        otherLayout.addWidget(forceExitButton, 0, 0)
+
+        otherWindow.setLayout(otherLayout)
+        self._tabWidget.addTab(otherWindow, "其他")
+
     def _createStatusBar(self):
         self._status = QStatusBar()
         self._status.setSizeGripEnabled(False)
@@ -697,7 +714,13 @@ class AdderWindow(QMainWindow):
             event (QCloseEvent): 事件
         """
         super().closeEvent(event)
-        self.closeSignal.emit()  # 触发关闭信号
+        self.closeSignal.emit(self._forceExitState)  # 触发关闭信号
+
+    def _forceExit(self) -> None:
+        """强制退出"""
+        self._forceExitState = True
+        logger.debug("强制退出程序")
+        self.close()
 
     def _clearWeight(self) -> None:
         """清零权重值"""
@@ -2295,9 +2318,12 @@ class AdderController(QObject):
         self._view.symbolsQueryButton.clicked.connect(self._handleSymbolsQueryEvent)
         self._view.symbolsDoneButton.clicked.connect(self._handleSymbolsDoneEvent)
 
-    def _handleCloseEvent(self):
+    def _handleCloseEvent(self, forceExit: bool):
         """处理关闭事件"""
-        exitCode = self._model.writer()
+        if forceExit:
+            exitCode = 4  # 4 表示强制退出
+        else:
+            exitCode = self._model.writer()
         logger.info("程序结束运行，退出代码: {}", exitCode)
         adderApp.exit(exitCode)
 

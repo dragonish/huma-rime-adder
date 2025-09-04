@@ -2246,6 +2246,14 @@ class CalcModel:
                             "source": source,
                         }
                     )
+            else:
+                self._codeDict[code] = [
+                    {
+                        "word": word,
+                        "weight": weight,
+                        "source": source,
+                    }
+                ]
 
             for ch in cleanWord:
                 if not self._getRange(ch):

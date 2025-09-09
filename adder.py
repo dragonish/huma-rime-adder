@@ -1513,7 +1513,11 @@ class CalcModel:
             weight = fields[columns.dict["weight"]]
 
             if code in deleteSet:
-                logger.info("简词码 {code} 与新增的常用字冲突，故删除")
+                logger.info(
+                    "简词码 {word}({code}) 与新增的常用字冲突，故删除",
+                    word=word,
+                    code=code,
+                )
                 continue
 
             state = False

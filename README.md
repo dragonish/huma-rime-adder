@@ -84,8 +84,18 @@ options:
 - `1` 表示程序异常退出。
 - `3` 表示程序正常退出但无实际操作。
 
+## 配置文件
+
+优先级：命令行参数 > 配置文件 > 默认值。
+
+```ini
+[DEFAULT]
+log = true
+work = /path/to/your/work/directory
+```
+
 ## 构建
 
 ```bash
-pyinstaller --onefile adder.py
+pyinstaller adder.py
 ```

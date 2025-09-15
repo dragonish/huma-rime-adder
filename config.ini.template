@@ -1,0 +1,3 @@
+[DEFAULT]
+log = true
+work = /path/to/your/work/directory

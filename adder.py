@@ -7,7 +7,10 @@ import io
 import re
 import copy
 import base64
+import tempfile
+import shutil
 import argparse
+import configparser
 from typing import cast, Iterable, TypedDict
 from loguru import logger
 from pypinyin import lazy_pinyin, Style
@@ -479,7 +482,7 @@ class AdderWindow(QMainWindow):
 
         self._forceExitState = False
 
-        self.setWindowTitle("猛击虎码加词器")
+        self.setWindowTitle(f"猛击虎码加词器 v{APP_VERSION}")
         iconData = base64.b64decode(ICON)
         pixmap = QPixmap()
         pixmap.loadFromData(iconData)
@@ -2615,25 +2618,138 @@ def strToInt(input: str):
     return 0
 
 
+def loadConfig(configFile="config.ini"):
+    """从程序目录下的 config.ini 文件加载配置，优先级低于命令行"""
+    config = {}
+    programPath = getProgramPath()
+    configPath = os.path.join(programPath, configFile)
+
+    if not os.path.exists(configPath):
+        return config
+
+    try:
+        parser = configparser.ConfigParser()
+        parser.read(configPath)
+
+        if "DEFAULT" in parser:
+            # 将配置转换为字典，排除空值
+            for key, value in parser["DEFAULT"].items():
+                if value:
+                    config[key] = value
+    except Exception as e:
+        logger.warning(f"警告：读取配置文件失败: {e}", file=sys.stderr)
+
+    return config
+
+
+def parseArgs(parser: argparse.ArgumentParser):
+    """解析命令行参数，合并配置文件设置"""
+    # 首先加载配置文件
+    configSettings = loadConfig()
+
+    # 解析命令行参数
+    args = parser.parse_args()
+
+    # 处理日志配置（命令行优先级高于配置文件）
+    if not args.log:
+        args.log = configSettings.get("log", "false").lower() in (
+            "true",
+            "1",
+            "yes",
+            "on",
+        )
+
+    # 处理工作目录配置（命令行优先级高于配置文件）
+    if not args.work:
+        args.work = configSettings.get("work")
+
+    return args
+
+
+def copyConfigToTemp():
+    """将配置文件复制到临时目录并返回新路径"""
+    programPath = getProgramPath()
+    configFile = os.path.join(programPath, "config.ini")
+
+    if not os.path.exists(configFile):
+        return None
+
+    # 创建临时目录
+    tempDir = os.path.join(tempfile.gettempdir(), "猛击虎码加词器")
+    os.makedirs(tempDir, exist_ok=True)
+
+    # 复制配置文件
+    tempConfig = os.path.join(tempDir, "config.ini")
+    shutil.copy2(configFile, tempConfig)
+
+    return tempConfig
+
+
+def getProgramPath():
+    """获取程序所在的原始目录（考虑 PyInstaller 打包情况）"""
+    try:
+        # PyInstaller 打包后获取程序原始路径
+        if getattr(sys, "frozen", False):
+            return os.path.dirname(sys.executable)
+        else:
+            return os.path.dirname(os.path.abspath(__file__))
+    except:
+        return os.path.dirname(os.path.abspath(__file__))
+
+
+def parseArgsWithConfig(parser: argparse.ArgumentParser):
+    """支持从临时目录加载配置的参数解析"""
+    # 复制配置文件到临时目录
+    tempConfig = copyConfigToTemp()
+
+    # 解析命令行参数
+    args = parser.parse_args()
+
+    if tempConfig:
+        try:
+            parserConfig = configparser.ConfigParser()
+            parserConfig.read(tempConfig)
+
+            if "DEFAULT" in parserConfig:
+                # 日志配置
+                if not args.log:
+                    args.log = parserConfig["DEFAULT"].get("log", "false").lower() in (
+                        "true",
+                        "1",
+                        "yes",
+                        "on",
+                    )
+
+                # 工作目录配置
+                if not args.work:
+                    args.work = parserConfig["DEFAULT"].get("work")
+        except Exception as e:
+            print(f"警告：读取临时配置文件失败: {e}", file=sys.stderr)
+
+    return args
+
+
 if __name__ == "__main__":
     # 启动参数
     ap = argparse.ArgumentParser(description=f"猛击虎码加词器(v{APP_VERSION})")
     ap.add_argument("-l", "--log", action="store_true", help="记录日志")
     ap.add_argument("-w", "--work", required=False, help="自定义工作目录")
 
-    args = vars(ap.parse_args())
-    if args["log"]:
+    # 使用支持配置文件的新解析函数
+    args = parseArgsWithConfig(ap)
+
+    if args.log:
         logger.add("logs/adder.log", level="TRACE", rotation="100 MB")
 
     logger.info(f"猛击虎码加词器(v{APP_VERSION})开始运行...")
 
     # 设定工作目录
-    workDir = os.path.dirname(__file__)
-    if args["work"]:
-        if os.path.exists(args["work"]) and os.path.isdir(args["work"]):
-            workDir = args["work"]
+    workDir = getProgramPath()  # 使用程序原始目录作为默认工作目录
+    if args.work:
+        if os.path.exists(args.work) and os.path.isdir(args.work):
+            workDir = args.work
         else:
-            logger.warning("指定的工作目录不存在: {}", args["work"])
+            logger.warning("指定的工作目录不存在: {}", args.work)
 
     os.chdir(workDir)
     logger.info("工作目录: {}", workDir)

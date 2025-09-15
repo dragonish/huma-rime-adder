@@ -97,5 +97,5 @@ work = /path/to/your/work/directory
 ## 构建
 
 ```bash
-pyinstaller adder.py
+pyinstaller -i icon.ico adder.py
 ```

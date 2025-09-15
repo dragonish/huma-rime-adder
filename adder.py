@@ -1332,7 +1332,7 @@ class CalcModel:
                 englishList.append({"word": word, "code": code})
                 logger.info("新增英文词条: {word}({code})", word=word, code=code)
 
-        with io.open(englishFile, mode="w", newline="\n") as f:
+        with io.open(englishFile, mode="w", newline="\n", encoding="utf-8") as f:
             f.write("# encoding: utf-8\n# 英文单词码表\n\n")
             for line in sourceContent:
                 f.write(line + "\n")
@@ -1345,7 +1345,7 @@ class CalcModel:
         """重写字集码表文件"""
         charsetFile = self._tigressFiles["charset"]
         logger.info("开始重写字集码表: {}", charsetFile)
-        with io.open(charsetFile, mode="a+", newline="\n") as f:
+        with io.open(charsetFile, mode="a+", newline="\n", encoding="utf-8") as f:
             f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
             content = f.read()
 
@@ -1425,7 +1425,7 @@ class CalcModel:
                 weight=cacheItem["weight"],
             )
 
-        with io.open(charactersFile, mode="w", newline="\n") as f:
+        with io.open(charactersFile, mode="w", newline="\n", encoding="utf-8") as f:
             f.write("# encoding: utf-8\n# 虎码单字码表\n\n")
             for line in sourceContent:
                 f.write(line + "\n")
@@ -1475,7 +1475,7 @@ class CalcModel:
         if len(self._phrasesCached) > 0:
             self._tigressCached = self._tigressCached + self._phrasesCached
 
-        with io.open(phrasesFile, mode="w", newline="\n") as f:
+        with io.open(phrasesFile, mode="w", newline="\n", encoding="utf-8") as f:
             f.write("# encoding: utf-8\n# 虎码词组码表\n\n")
             for line in sourceContent:
                 f.write(line + "\n")
@@ -1550,7 +1550,7 @@ class CalcModel:
                 )
                 simpList.append(cacheItem)
 
-        with io.open(simpleFile, mode="w", newline="\n") as f:
+        with io.open(simpleFile, mode="w", newline="\n", encoding="utf-8") as f:
             f.write("# encoding: utf-8\n# 虎码简词码表\n\n")
             for line in sourceContent:
                 f.write(line + "\n")
@@ -1615,7 +1615,7 @@ class CalcModel:
                 )
 
             logger.info("开始处理拼音码表文件: {}", pinyinFile)
-            with io.open(pinyinFile, mode="a+", newline="\n") as f:
+            with io.open(pinyinFile, mode="a+", newline="\n", encoding="utf-8") as f:
                 pinyinColmuns = ColumnsModel()
                 f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
                 for line in f:
@@ -1643,7 +1643,9 @@ class CalcModel:
                 logger.info("处理拼音码表文件完成")
 
             logger.info("开始处理拼音滤镜文件: {}", pinyinOpenccFile)
-            with io.open(pinyinOpenccFile, mode="a+", newline="\n") as f:
+            with io.open(
+                pinyinOpenccFile, mode="a+", newline="\n", encoding="utf-8"
+            ) as f:
                 for unit in self._tigressCached:
                     word = unit["word"]
                     code = getTonePinyin(self._getCleanWord(word))
@@ -1654,7 +1656,7 @@ class CalcModel:
                     )
                 logger.info("处理拼音滤镜文件完成")
 
-        with io.open(mainFile, mode="w", newline="\n") as f:
+        with io.open(mainFile, mode="w", newline="\n", encoding="utf-8") as f:
             f.write("# encoding: utf-8\n# 虎码主码表\n\n")
             for line in sourceContent:
                 f.write(line + "\n")
@@ -1702,7 +1704,7 @@ class CalcModel:
                 writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
                 logger.info("新增原名: {word} -> {units}", word=cacheKey, units=units)
 
-        with io.open(nameFile, mode="w", newline="\n") as f:
+        with io.open(nameFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeList:
                 f.write(line + "\n")
         logger.info("重写原名码表完成")
@@ -1740,7 +1742,7 @@ class CalcModel:
                 writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
                 logger.info("新增表情: {word} -> {units}", word=cacheKey, units=units)
 
-        with io.open(emojiFile, mode="w", newline="\n") as f:
+        with io.open(emojiFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeList:
                 f.write(line + "\n")
         logger.info("重写表情码表完成")
@@ -1811,7 +1813,7 @@ class CalcModel:
                     comment=lastComment,
                 )
 
-        with io.open(symbolsFile, mode="w", newline="\n") as f:
+        with io.open(symbolsFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeList:
                 f.write(line + "\n")
         logger.info("重写符号码表完成")

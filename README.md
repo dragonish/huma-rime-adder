@@ -83,3 +83,9 @@ options:
 - `0` 表示程序正常退出。
 - `1` 表示程序异常退出。
 - `3` 表示程序正常退出但无实际操作。
+
+## 构建
+
+```bash
+pyinstaller --onefile adder.py
+```

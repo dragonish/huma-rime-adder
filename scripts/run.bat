@@ -13,12 +13,13 @@ if not "%~1"=="" (
 )
 
 if %errorlevel% == 0 (
-  echo 重新部署输入法...
+  echo 重新部署小狼毫输入法...
   for /d %%i in ("C:\Program Files (x86)\Rime\weasel-*") do (
     if exist "%%i\WeaselDeployer.exe" (
       echo 发现小狼毫输入法程序在 "%%i\WeaselDeployer.exe"
+      echo 开始重新部署小狼毫输入法...
       "%%i\WeaselDeployer.exe" /deploy
-      echo 重新部署输入法完成
+      echo 重新部署小狼毫输入法完成
       goto :end
     )
   )

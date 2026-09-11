@@ -81,6 +81,7 @@ jobs:
         run: |
           pyinstaller -i icon.ico -n huma-rime-adder main.py
           cp config.ini.template dist/huma-rime-adder/
+          cp scripts/run.sh dist/huma-rime-adder/
       - name: Upload macOS Intel build
         uses: actions/upload-artifact@v7
         with:
@@ -107,6 +108,7 @@ jobs:
         run: |
           pyinstaller -i icon.ico -n huma-rime-adder main.py
           cp config.ini.template dist/huma-rime-adder/
+          cp scripts/run.sh dist/huma-rime-adder/
       - name: Upload macOS ARM64 build
         uses: actions/upload-artifact@v7
         with:

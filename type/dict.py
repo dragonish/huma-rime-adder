@@ -50,7 +50,6 @@ class TigressFiles(TypedDict):
     pinyin: str
     pinyintip: str
     english: str
-    name: str
     emoji: str
     symbols: str
     chaifen: str

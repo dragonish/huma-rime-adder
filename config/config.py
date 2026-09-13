@@ -18,7 +18,6 @@ def loadConfig(configFile: str | None) -> Config:
         "pinyin": "PY_c.dict.yaml",
         "pinyintip": "opencc/PYPhrases.txt",
         "emoji": "opencc/emoji.txt",
-        "name": "",
         "symbols": "symbols.yaml",
         "chaifen": "opencc/hu_cf.txt",
     }

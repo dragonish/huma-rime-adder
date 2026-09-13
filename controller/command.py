@@ -63,14 +63,6 @@ class QueryCommand(CalcCommand):
         self.finished.emit(result)
 
 
-class NameQueryCommand(CalcCommand):
-    """原名查询命令"""
-
-    def execute(self, name: str):
-        result = self._model.nameQuery(name)
-        self.finished.emit(result)
-
-
 class EmojiQueryCommand(CalcCommand):
     """表情查询命令"""
 

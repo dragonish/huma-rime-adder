@@ -68,13 +68,11 @@ class CalcModel:
         self._codeDict: dict[str, list[CodeUnit]] = {}  # 编码字典
         self._englishDict: dict[str, list[CodeUnit]] = {}  # 英文字典
         self._charset: set[str] = set()  # 字集集合
-        self._nameDict: dict[str, list[str]] = {}  # 原名字典
         self._emojiDict: dict[str, list[str]] = {}  # 表情字典
         self._symbolsDict: dict[str, SymbolsUnit] = {}  # 符号字典
 
         self._isParseTigress = False  # 是否已解析虎码码表
         self._isParseEnglish = False  # 是否已解析英文码表
-        self._isParseName = False  # 是否已解析原名码表
         self._isParseEmoji = False  # 是否已解析表情码表
         self._isParseSymbols = False  # 是否已解析符号码表
 
@@ -89,7 +87,6 @@ class CalcModel:
         self._englishCached: list[CacheUnit] = []  # 英文缓存
         self._englishDeleteCached: list[CacheTableUnit] = []  # 英文删除缓存
         self._charsetCached: set[str] = set()  # 字集缓存
-        self._nameCached: dict[str, list[str]] = {}  # 原名缓存
         self._emojiCached: dict[str, list[str]] = {}  # 表情缓存
         self._symbolsCached: dict[str, SymbolsUnit] = {}  # 符号缓存
 
@@ -110,10 +107,6 @@ class CalcModel:
             self._tigressFiles["pinyintip"]
         ):
             self._pinyinTipFileStatus = True
-
-        self._nameFileStatus = False
-        if tigressFiles["name"] and os.path.exists(self._tigressFiles["name"]):
-            self._nameFileStatus = True
 
         self._emojiFileStatus = False
         if tigressFiles["emoji"] and os.path.exists(self._tigressFiles["emoji"]):
@@ -251,32 +244,6 @@ class CalcModel:
         for ch in letters:
             self._charset.add(ch)
             self._charset.add(ch.upper())
-
-    def _parseName(self) -> None:
-        """解析原名码表文件"""
-        if self._isParseName:
-            return
-        self._isParseName = True
-
-        nameFile = self._tigressFiles["name"]
-        logger.info("开始解析原名码表: {}", nameFile)
-
-        lines = readFile(nameFile)
-        for line in lines:
-            item = line.strip()
-            fields = item.split("\t")
-            if len(fields) != 2:
-                continue
-            word = fields[0]
-            units = fields[1].split(" ")
-            if len(units) == 1:
-                continue
-            self._nameDict[word] = units[1:]
-
-        logger.info(
-            "解析完毕，读取到 {} 条原名",
-            len(self._nameDict),
-        )
 
     def _parseEmoji(self) -> None:
         """解析表情码表文件"""
@@ -997,46 +964,6 @@ class CalcModel:
                 f.write(line + "\n")
         logger.info("重写主码表完成")
 
-    def _writeName(self):
-        """重写原名码表文件"""
-        nameFile = self._tigressFiles["name"]
-        writeList: list[str] = []
-
-        logger.info("开始重写原名码表: {}", nameFile)
-        lines = readFile(nameFile)
-        for line in lines:
-            line = line.strip()
-            fields = line.split("\t")
-            if len(fields) != 2:
-                continue
-
-            word = fields[0]
-            tempUnits = fields[1].split(" ")
-            units = tempUnits[1:]
-
-            for cacheKey in list(self._nameCached.keys()):
-                if cacheKey == word:
-                    units = [
-                        re.sub(" ", "&nbsp;", x) for x in self._nameCached[cacheKey]
-                    ]
-                    del self._nameCached[cacheKey]
-                    logger.info("重写原名: {word} -> {units}", word=word, units=units)
-
-            if len(units) != 0:
-                # ? 忽略空列表，即表示删除此行
-                writeList.append(f"{word}\t{word} {' '.join(units)}")
-
-        for cacheKey in self._nameCached:
-            if len(self._nameCached[cacheKey]) != 0:
-                units = [re.sub(" ", "&nbsp;", x) for x in self._nameCached[cacheKey]]
-                writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
-                logger.info("新增原名: {word} -> {units}", word=cacheKey, units=units)
-
-        with io.open(nameFile, mode="w", newline="\n", encoding="utf-8") as f:
-            for line in writeList:
-                f.write(line + "\n")
-        logger.info("重写原名码表完成")
-
     def _writeEmoji(self):
         """重写表情码表文件"""
         emojiFile = self._tigressFiles["emoji"]
@@ -1619,20 +1546,6 @@ class CalcModel:
 
         return results
 
-    def nameQuery(self, name: str) -> list[str]:
-        """查询原名
-
-        Args:
-            name (str): 译名
-
-        Returns:
-            list[str]: 原名列表
-        """
-        self._parseName()
-        if name in self._nameDict:
-            return copy.deepcopy(self._nameDict[name])
-        return []
-
     def emojiQuery(self, name: str) -> list[str]:
         """查询表情
 
@@ -1660,17 +1573,6 @@ class CalcModel:
         if name in self._symbolsDict:
             return copy.deepcopy(self._symbolsDict[name])
         return {"comment": "", "symbols": []}
-
-    def updateName(self, transName: str, oriNames: list[str]):
-        """更新名称列表
-
-        Args:
-            transName (str): 译名
-            oriNames (list[str]): 原名列表
-        """
-        self._nameCached[transName] = oriNames
-        self._nameDict[transName] = oriNames
-        logger.debug("更新原名缓存: {trans} -> {ori}", trans=transName, ori=oriNames)
 
     def updateEmoji(self, emojiName: str, emojiList: list[str]):
         """更新表情列表
@@ -2004,10 +1906,6 @@ class CalcModel:
         """获取工作目录"""
         return self._workDir
 
-    def getNameFileStatus(self) -> bool:
-        """获取原名文件状态"""
-        return self._nameFileStatus
-
     def getEmojiFileStatus(self) -> bool:
         """获取表情文件状态"""
         return self._emojiFileStatus
@@ -2046,9 +1944,6 @@ class CalcModel:
         if len(self._tigressCached) > 0 or len(self._tigressDeleteCached) > 0:
             self._writeMain()
             writeState = True
-        if len(self._nameCached) > 0:
-            self._writeName()
-            writeState = True
         if len(self._emojiCached) > 0:
             self._writeEmoji()
             writeState = True
@@ -2072,10 +1967,7 @@ class CalcModel:
             logger.error("输入的词库文件不存在: {}", file)
             return False
 
-        inputSet = {
-            line.split("\t")[0]
-            for line in readFile(file)
-        }
+        inputSet = {line.split("\t")[0] for line in readFile(file)}
         if len(inputSet) == 0:
             logger.warning("输入词库文件内容为空: {}", file)
             return False

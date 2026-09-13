@@ -61,7 +61,6 @@ class AdderWindow(QMainWindow):
         self._tabWidget = QTabWidget(self)
         self.setCentralWidget(self._tabWidget)
         self._createWordTab()
-        self._createNameTab()
         self._createEmojiTab()
         self._createSymbolsTab()
         self._createOtherTab()
@@ -138,53 +137,6 @@ class AdderWindow(QMainWindow):
 
         wordWindow.setLayout(wordLayout)
         self._tabWidget.addTab(wordWindow, "词条")
-
-    def _createNameTab(self):
-        """创建原名标签页"""
-        nameWindow = QWidget(self)
-        nameLayout = QGridLayout()
-
-        nameLayout.addWidget(QLabel("译名:"), 0, 0)
-        self._transNameInput = CustomWidthInput()
-        nameLayout.addWidget(self._transNameInput, 0, 1)
-        self.nameQueryButton = NoFoucsButton("查询")
-        self.nameQueryButton.setToolTip("查询输入译名对应的原名")
-        self._transNameInput.returnPressed.connect(self.nameQueryButton.click)
-        nameLayout.addWidget(self.nameQueryButton, 0, 2)
-        clearTransNameButton = NoFoucsButton("清除")
-        clearTransNameButton.setToolTip("清除输入的译名")
-        clearTransNameButton.clicked.connect(self._clearTransName)
-        nameLayout.addWidget(clearTransNameButton, 0, 3)
-        self.nameDoneButton = NoFoucsButton("完成")
-        self.nameDoneButton.setToolTip("完成原名更新")
-        self.nameDoneButton.setStyleSheet(BUTTON_BLUE)
-        nameLayout.addWidget(self.nameDoneButton, 0, 4)
-        nameClearButton = NoFoucsButton("清空")
-        nameClearButton.setToolTip("清空所有名称输入")
-        nameClearButton.setStyleSheet(BUTTON_RED)
-        nameClearButton.clicked.connect(self.clearName)
-        nameLayout.addWidget(nameClearButton, 0, 5)
-
-        nameLayout.addWidget(QLabel("名称:"), 1, 0)
-        self._oriNameInput = CustomWidthInput()
-        nameLayout.addWidget(self._oriNameInput, 1, 1)
-        insertNameButton = NoFoucsButton("插入")
-        insertNameButton.setToolTip("插入新输入的原名")
-        self._oriNameInput.returnPressed.connect(insertNameButton.click)
-        insertNameButton.clicked.connect(self._insertName)
-        nameLayout.addWidget(insertNameButton, 1, 2)
-        clearOriNameButton = NoFoucsButton("清除")
-        clearOriNameButton.setToolTip("清除输入的原名")
-        clearOriNameButton.clicked.connect(self._clearOriName)
-        nameLayout.addWidget(clearOriNameButton, 1, 3)
-
-        nameLayout.addWidget(QLabel("原名:"), 2, 0)
-        self._nameTableModel = OpenCCTableModel("原名", True)
-        nameTableView = OpenCCTableView(self._nameTableModel)
-        nameLayout.addWidget(nameTableView, 2, 1, 1, 6)
-
-        nameWindow.setLayout(nameLayout)
-        self._tabWidget.addTab(nameWindow, "原名")
 
     def _createEmojiTab(self):
         """创建表情标签页"""
@@ -426,17 +378,13 @@ class AdderWindow(QMainWindow):
         reply = msgBox.exec()
         return reply
 
-    def hideNameTab(self) -> None:
-        """隐藏原名标签页"""
-        self._tabWidget.setTabVisible(1, False)
-
     def hideEmojiTab(self) -> None:
         """隐藏表情标签页"""
-        self._tabWidget.setTabVisible(2, False)
+        self._tabWidget.setTabVisible(1, False)
 
     def hideSymbolsTab(self) -> None:
         """隐藏符号标签页"""
-        self._tabWidget.setTabVisible(3, False)
+        self._tabWidget.setTabVisible(2, False)
 
     def _forceExit(self) -> None:
         """强制退出"""
@@ -447,20 +395,6 @@ class AdderWindow(QMainWindow):
     def _clearWeight(self) -> None:
         """清零权重值"""
         self._weightInput.setValue(0)
-
-    def _clearTransName(self) -> None:
-        """清除译名"""
-        self._transNameInput.clear()
-
-    def _insertName(self) -> None:
-        """插入原名"""
-        name = self._oriNameInput.text().strip()
-        if name:
-            self._nameTableModel.appendRow(name)
-            self._oriNameInput.clear()
-            self.showMsg("已插入原名")
-        else:
-            self.showMsg("原名为空，请检查输入！")
 
     def _insertEmoji(self) -> None:
         """插入表情"""
@@ -485,10 +419,6 @@ class AdderWindow(QMainWindow):
     def _clearEmoji(self) -> None:
         """清除表情输入框"""
         self._emojiInput.clear()
-
-    def _clearOriName(self) -> None:
-        """清除原名输入框"""
-        self._oriNameInput.clear()
 
     def _clearEmojiText(self) -> None:
         """清除表情文本框内容"""
@@ -518,12 +448,6 @@ class AdderWindow(QMainWindow):
         self._wordTableModel.clearData()
         self._rangeLabel.setText("")
         self._duplicateLabel.setToolTip("编码: 空")
-
-    def clearName(self) -> None:
-        """清空所有名称输入"""
-        self._transNameInput.clear()
-        self._oriNameInput.clear()
-        self._nameTableModel.clearData()
 
     def clearEmoji(self) -> None:
         """清空所有表情输入"""
@@ -578,18 +502,6 @@ class AdderWindow(QMainWindow):
         """设置重码列表数据"""
         self._wordTableModel.updateData(code, data)
         self._duplicateLabel.setToolTip(f"编码: {code}")
-
-    def getTransName(self) -> str:
-        """获取译名"""
-        return self._transNameInput.text().strip()
-
-    def setNameTableData(self, data: list[str]) -> None:
-        """设置原名列表数据"""
-        self._nameTableModel.updateData(data)
-
-    def getNameTableData(self) -> list[str]:
-        """获取原名列表数据"""
-        return self._nameTableModel.getData()
 
     def getEmojiText(self) -> str:
         """获取表情文本"""

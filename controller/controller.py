@@ -21,7 +21,6 @@ from .command import (
     EncodeCommand,
     SimpleCommand,
     QueryCommand,
-    NameQueryCommand,
     EmojiQueryCommand,
     SymbolsQueryCommand,
     ExtraQueryCommand,
@@ -42,9 +41,6 @@ class AdderController(QObject):
         self._threadPool = QThreadPool()
         self._tinyState = False
 
-        if not self._model.getNameFileStatus():
-            self._view.hideNameTab()
-
         if not self._model.getEmojiFileStatus():
             self._view.hideEmojiTab()
 
@@ -63,8 +59,6 @@ class AdderController(QObject):
         self._view.queryButton.clicked.connect(self._handleQueryEvent)
         self._view.simpleButton.clicked.connect(self._handleSimpleEvent)
         self._view.indentButton.clicked.connect(self._handleIndentEvent)
-        self._view.nameQueryButton.clicked.connect(self._handleNameQueryEvent)
-        self._view.nameDoneButton.clicked.connect(self._handleNameDoneEvent)
         self._view.emojiQueryButton.clicked.connect(self._handleEmojiQueryEvent)
         self._view.emojiDoneButton.clicked.connect(self._handleEmojiDoneEvent)
         self._view.symbolsQueryButton.clicked.connect(self._handleSymbolsQueryEvent)
@@ -239,33 +233,6 @@ class AdderController(QObject):
         results = self._model.query(code, cacheStatus == CacheStatus.ENGLISH)
         self._view.setTableData(code, results)
         self._view.showMsg("调整词条权重完成")
-
-    def _handleNameQueryEvent(self):
-        """处理查询原名事件"""
-        name = self._view.getTransName()
-        self._disableView("查询原名中...")
-        command = NameQueryCommand(self._model)
-        command.finished.connect(self._onNameQueryFinished)
-        runable = CommandRunable(command, name)
-        self._threadPool.start(runable)
-
-    def _onNameQueryFinished(self, results: list[str]):
-        """查询原名完成"""
-        self._enableView("查询原名完成")
-        self._view.setNameTableData(results)
-
-    def _handleNameDoneEvent(self):
-        """处理完成原名事件"""
-        transName = self._view.getTransName()
-        if transName:
-            oriNames = self._view.getNameTableData()
-            self._model.updateName(transName, oriNames)
-            self._view.clearName()
-            self._view.showMsg("完成原名更新")
-            if len(oriNames) > 0:
-                self._extraQuery(transName)
-        else:
-            self._view.showMsg("译名为空，请检查输入！")
 
     def _handleEmojiQueryEvent(self):
         """处理查询表情事件"""

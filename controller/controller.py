@@ -73,6 +73,7 @@ class AdderController(QObject):
         if forceExit:
             exitCode = ExitCode.FORCE_EXIT
         else:
+            self._threadPool.waitForDone()  # 等待后台任务收尾，避免退出竞态
             exitCode = self._model.writer()
             if self._tinyState:
                 exitCode = ExitCode.SUCCESS

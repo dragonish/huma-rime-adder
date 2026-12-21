@@ -8,116 +8,56 @@ on:
 
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows_x64
+            run_script: scripts/run.bat
+          - os: ubuntu-22.04
+            platform: linux_x64
+            run_script: ''
+          - os: macos-15-intel
+            platform: macos_intel
+            run_script: scripts/run.sh
+          - os: macos-latest
+            platform: macos_arm64
+            run_script: scripts/run.sh
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
       - name: Set Up Python 3.14
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
       - name: Install Dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build Package
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pyinstaller
-      - name: Build Windows Package
-        run: |
-          pyinstaller -i icon.ico -n huma-rime-adder main.py
-          copy config.ini.template dist\huma-rime-adder\
-          copy scripts\run.bat dist\huma-rime-adder\
-      - name: Upload Windows build
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-build
-          path: dist/huma-rime-adder/
-  
-  build-linux:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set Up Python 3.14
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pyinstaller
-      - name: Build Linux Package
-        run: |
-          pyinstaller -i icon.ico -n huma-rime-adder main.py
+          python -m PyInstaller -y --clean huma-rime-adder.spec
           cp config.ini.template dist/huma-rime-adder/
-      - name: Upload Linux build
+          if [ -n "${{ matrix.run_script }}" ]; then
+            cp "${{ matrix.run_script }}" dist/huma-rime-adder/
+          fi
+      - name: Upload build
         uses: actions/upload-artifact@v7
         with:
-          name: linux-build
+          name: ${{ matrix.platform }}-build
           path: dist/huma-rime-adder/
-  
-  build-macos-intel:
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set Up Python 3.14
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pyinstaller
-      - name: Build macOS Intel Package
-        run: |
-          pyinstaller -i icon.ico -n huma-rime-adder main.py
-          cp config.ini.template dist/huma-rime-adder/
-          cp scripts/run.sh dist/huma-rime-adder/
-      - name: Upload macOS Intel build
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-intel-build
-          path: dist/huma-rime-adder/
+          if-no-files-found: error
 
-  build-macos-arm64:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Set Up Python 3.14
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install pyinstaller
-      - name: Build macOS ARM64 Package
-        run: |
-          pyinstaller -i icon.ico -n huma-rime-adder main.py
-          cp config.ini.template dist/huma-rime-adder/
-          cp scripts/run.sh dist/huma-rime-adder/
-      - name: Upload macOS ARM64 build
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-arm64-build
-          path: dist/huma-rime-adder/
-  
   release:
-    needs: [build-windows, build-linux, build-macos-intel, build-macos-arm64]
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -135,46 +75,18 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           config_file: .github/scripts/tag-changelog-config.cjs
-      - name: Download Windows build
+      - name: Download builds
         uses: actions/download-artifact@v8
         with:
-          name: windows-build
-          path: release/windows
-      - name: Download Linux build
-        uses: actions/download-artifact@v8
-        with:
-          name: linux-build
-          path: release/linux
-      - name: Download macOS Intel build
-        uses: actions/download-artifact@v8
-        with:
-          name: macos-intel-build
-          path: release/macos-intel
-      - name: Download macOS ARM64 build
-        uses: actions/download-artifact@v8
-        with:
-          name: macos-arm64-build
-          path: release/macos-arm64
-      - name: Create uploads directory
+          pattern: '*-build'
+          path: release
+      - name: Zip builds to uploads
         run: |
-          rm -rf uploads
-          mkdir uploads
-      - name: Zip Windows artifact to uploads
-        run: |
-          cd release/windows
-          zip -r "${GITHUB_WORKSPACE}/uploads/huma-rime-adder_windows_x64_${{ steps.git_tags.outputs.current }}.zip" .
-      - name: Zip Linux artifact to uploads
-        run: |
-          cd release/linux
-          zip -r "${GITHUB_WORKSPACE}/uploads/huma-rime-adder_linux_x64_${{ steps.git_tags.outputs.current }}.zip" .
-      - name: Zip macOS Intel artifact to uploads
-        run: |
-          cd release/macos-intel
-          zip -r "${GITHUB_WORKSPACE}/uploads/huma-rime-adder_macos_intel_${{ steps.git_tags.outputs.current }}.zip" .
-      - name: Zip macOS ARM64 artifact to uploads
-        run: |
-          cd release/macos-arm64
-          zip -r "${GITHUB_WORKSPACE}/uploads/huma-rime-adder_macos_arm64_${{ steps.git_tags.outputs.current }}.zip" .
+          mkdir -p uploads
+          for dir in release/*-build; do
+            platform=$(basename "$dir" -build)
+            (cd "$dir" && zip -r "${GITHUB_WORKSPACE}/uploads/huma-rime-adder_${platform}_${{ steps.git_tags.outputs.current }}.zip" .)
+          done
       - name: Create release
         uses: ncipollo/release-action@v1
         with:

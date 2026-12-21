@@ -1,13 +1,12 @@
 #!/usr/bin/env python
-# coding: utf-8
 
-import io
 import os
 import re
 import sys
-from loguru import logger
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
+
+from loguru import logger
 
 
 def getTableSource(filename: str) -> str:
@@ -35,7 +34,7 @@ def readFile(path: str, filterComment=True) -> list[str]:
         list[str]: 行内容列表
     """
     try:
-        with io.open(path, mode="r", encoding="utf-8") as f:
+        with open(path, mode="r", encoding="utf-8") as f:
             readList = f.read().splitlines()  # 不读入行尾的换行符
             if filterComment:
                 readList = [
@@ -47,7 +46,7 @@ def readFile(path: str, filterComment=True) -> list[str]:
         logger.error("尝试处理不存在的文件: {}", path)
     except PermissionError:
         logger.error("没有权限访问该文件: {}", path)
-    except IOError:
+    except OSError:
         logger.error("I/O 错误: {}", path)
     except ValueError:
         logger.error("值错误: {}", path)
@@ -62,7 +61,7 @@ def getProgramPath():
             return os.path.dirname(sys.executable)
         else:
             return os.path.dirname(os.path.abspath(__file__))
-    except:
+    except:  # noqa: E722
         return os.path.dirname(os.path.abspath(__file__))
 
 
@@ -85,8 +84,8 @@ def isDirectoryWritable(directory: Path) -> bool:
 def openDirectory(directory: str):
     """打开目录"""
     try:
-        import subprocess
         import platform
+        import subprocess
 
         system = platform.system().lower()
 
@@ -94,18 +93,18 @@ def openDirectory(directory: str):
 
         if system == "darwin":
             # macOS
-            subprocess.run(["open", directory])
+            subprocess.run(["open", directory], check=False)
         elif system == "windows":
             # Windows
-            subprocess.run(["explorer", directory], shell=True)
+            subprocess.run(["explorer", directory], check=False, shell=True)
         elif system == "linux":
             # Linux
-            subprocess.run(["xdg-open", directory])
+            subprocess.run(["xdg-open", directory], check=False)
         else:
             logger.warning(f"不支持的操作系统: {system}")
 
         logger.debug("目录打开成功")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.error(f"打开目录失败: {e}")
         logger.info(f"请手动打开: {directory}")

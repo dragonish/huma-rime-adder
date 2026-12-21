@@ -1,43 +1,45 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import base64
+
 from loguru import logger
-from PyQt6.QtCore import pyqtSignal, Qt
-from PyQt6.QtGui import QCloseEvent, QIcon, QPixmap, QShowEvent, QCursor
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QCloseEvent, QCursor, QIcon, QPixmap, QShowEvent
 from PyQt6.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QSpacerItem,
     QSizePolicy,
+    QSpacerItem,
     QSpinBox,
     QStatusBar,
     QTabWidget,
     QWidget,
 )
-from data.version import APP_VERSION
+
 from data.icon import ICON
+from data.version import APP_VERSION
+from log.manager import LogManager
+from model.opencc import OpenCCTableModel
+from model.word import WordTableModel
 from type.dict import CodeTableUnit, EncodeResult
 from type.status import MessageType
-from model.word import WordTableModel
-from model.opencc import OpenCCTableModel
-from view.word import WordTableView
 from view.opencc import OpenCCTableView
-from log.manager import LogManager
-from .style import (
-    WINDOW_WIDTH,
-    WINDOW_HEIGHT,
-    BUTTON_BLUE,
-    BUTTON_RED,
-    CustomWidthInput,
-    NoFoucsButton,
-    ClickableLabel,
-)
+from view.word import WordTableView
+
 from .dialog import ConfirmDialog
 from .layout import InfoGridLayout
+from .style import (
+    BUTTON_BLUE,
+    BUTTON_RED,
+    WINDOW_HEIGHT,
+    WINDOW_WIDTH,
+    ClickableLabel,
+    CustomWidthInput,
+    NoFoucsButton,
+)
 
 
 class AdderWindow(QMainWindow):
@@ -52,7 +54,7 @@ class AdderWindow(QMainWindow):
 
         self._forceExitState = False
 
-        self.setWindowTitle(f"猛击虎码加词器")
+        self.setWindowTitle("猛击虎码加词器")
         iconData = base64.b64decode(ICON)
         pixmap = QPixmap()
         pixmap.loadFromData(iconData)
@@ -366,7 +368,7 @@ class AdderWindow(QMainWindow):
         try:
             logger.debug("发出关闭信号")
             self.closeSignal.emit(self._forceExitState)  # 触发关闭信号
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.error("发出关闭信号出错: {}", str(e))
 
     def showAutoHandleThreeWordsDialog(

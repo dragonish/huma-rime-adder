@@ -1,13 +1,13 @@
 #!/usr/bin/env python
-# coding: utf-8
 
-from typing import TypeVar, Generic
+from typing import Generic, TypeVar
+
 from PyQt6.QtCore import QObject, QRunnable, pyqtSignal
-from model.calc import CalcModel
+
 from common.conversion import getCleanWord
 from common.english import isPureEnglish
+from model.calc import CalcModel
 from type.status import MessageType
-
 
 T = TypeVar("T", bound="CalcCommand")
 
@@ -113,7 +113,7 @@ class TinyPinyinCommand(CalcCommand):
                 result = self._model.tinyPinyinTable()
             case MessageType.TINY_PINYIN_TIP:
                 result = self._model.tinyOpenCCPinyin()
-        self.finished.emit(tuple([t, result]))
+        self.finished.emit((t, result))
 
 
 class ImportWordsCommand(CalcCommand):

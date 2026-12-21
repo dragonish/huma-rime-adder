@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-# coding: utf-8
 
-from typing import cast, Iterable, TypedDict
+from collections.abc import Iterable
+from typing import TypedDict, cast
 
 
 class Columns(TypedDict):
@@ -32,7 +32,7 @@ class ColumnsModel:
         elif line.startswith("- weight"):
             self.dict["weight"] = max(cast(Iterable[int], self.dict.values())) + 1
 
-        self._columnsScope = not (max(cast(Iterable[int], self.dict.values())) == 2)
+        self._columnsScope = max(cast(Iterable[int], self.dict.values())) != 2
 
     def _setFormatStr(self) -> None:
         """获取格式化字符串"""

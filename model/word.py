@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt
+
 from type.dict import CodeTableUnit, WordTableUnit
 
 
@@ -116,7 +116,7 @@ class WordTableModel(QAbstractTableModel):
         except (ValueError, TypeError):
             return 0
 
-    def removeRow(self, row, parent=QModelIndex()) -> WordTableUnit:
+    def removeRow(self, row, parent=QModelIndex()) -> WordTableUnit:  # noqa: B008
         """删除行数据"""
         self.beginRemoveRows(parent, row, row)
         removedData = self._data[row]

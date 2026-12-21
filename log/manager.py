@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import os
 import sys
-from loguru import logger
 from pathlib import Path
+
+from loguru import logger
+
 from common.file import isDirectoryWritable
 
 

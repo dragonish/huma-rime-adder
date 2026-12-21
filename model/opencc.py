@@ -1,8 +1,8 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import copy
 import re
+
 from PyQt6.QtCore import QAbstractTableModel, QByteArray, QMimeData, QModelIndex, Qt
 
 
@@ -48,7 +48,7 @@ class OpenCCTableModel(QAbstractTableModel):
             return True
         return False
 
-    def insertRows(self, row, count, parent=QModelIndex()):
+    def insertRows(self, row, count, parent=QModelIndex()):  # noqa: B008
         if row < 0 or row > self.rowCount() or count < 1:
             return False
         self.beginInsertRows(parent, row, row + count - 1)
@@ -81,7 +81,7 @@ class OpenCCTableModel(QAbstractTableModel):
     def mimeData(self, indexes):
         mimeData = QMimeData()
         encodedData = QByteArray()
-        rows = sorted(set(index.row() for index in indexes))
+        rows = sorted({index.row() for index in indexes})
         # 传输被拖动行的行号
         encodedData.append(",".join(str(r) for r in rows).encode())
         mimeData.setData("application/x-myapp-row", encodedData)
@@ -115,8 +115,7 @@ class OpenCCTableModel(QAbstractTableModel):
         # 计算插入位置，如果移除行在目标行前，需相应调整目标行索引
         offset = sum(1 for r in rows if r < row)
         insertRow = row - offset
-        if insertRow < 0:
-            insertRow = 0
+        insertRow = max(insertRow, 0)
 
         # 插入新行
         for i, row_data in enumerate(movingRws):
@@ -151,7 +150,7 @@ class OpenCCTableModel(QAbstractTableModel):
         self.dataChanged.emit(index, index, [Qt.ItemDataRole.DisplayRole])
         return True
 
-    def removeRow(self, row, parent=QModelIndex()):
+    def removeRow(self, row, parent=QModelIndex()):  # noqa: B008
         """删除行数据"""
         self.beginRemoveRows(parent, row, row)
         del self._data[row]

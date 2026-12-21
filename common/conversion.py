@@ -1,7 +1,6 @@
 #!/usr/bin/env python
-# coding: utf-8
 
-from typing import Sequence
+from collections.abc import Sequence
 
 
 def strToInt(input: str):

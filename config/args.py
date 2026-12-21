@@ -1,11 +1,12 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import argparse
 import os
 import sys
-from type.dict import Config
+
 from data.version import APP_VERSION
+from type.dict import Config
+
 from .config import loadConfig
 
 
@@ -18,7 +19,7 @@ def getProgramPath():
         else:
             # 开发模式下，返回项目根目录
             return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    except:
+    except:  # noqa: E722
         return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

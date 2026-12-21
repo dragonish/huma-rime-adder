@@ -1,21 +1,22 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import base64
+
+from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QDialog,
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QFormLayout,
-    QLabel,
-    QSpinBox,
     QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
     QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtGui import QIcon, QPixmap
-from type.dict import WordTableUnit, WeightDict
+
 from data.icon import ICON
+from type.dict import WeightDict, WordTableUnit
 
 
 class EditWindow(QDialog):
@@ -98,7 +99,7 @@ class EditWindow(QDialog):
         if self._unit["weight"] == newWeight:
             self._result = None
         else:
-            # * 权重值不一样时才传递
+            # NOTE: 权重值不一样时才传递
             self._result = self._unit.copy()
             self._result["weight"] = newWeight
         super().accept()  # 关闭对话框

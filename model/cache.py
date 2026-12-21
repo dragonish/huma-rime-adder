@@ -1,7 +1,6 @@
 #!/usr/bin/env python
-# coding: utf-8
 
-from type.dict import CacheUnit, CacheTableUnit
+from type.dict import CacheTableUnit, CacheUnit
 
 
 class CacheList(list[CacheUnit]):

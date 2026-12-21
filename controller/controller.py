@@ -1,33 +1,34 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 from loguru import logger
 from PyQt6.QtCore import QObject, QThreadPool
+
 from app.application import exitApp
-from model.calc import CalcModel
-from window.window import AdderWindow
 from common.conversion import getCleanWord
-from type.status import ExitCode, CacheStatus, MessageType
+from model.calc import CalcModel
 from type.dict import (
-    CodeTableUnit,
     CacheTableUnit,
-    WordTableUnit,
+    CodeTableUnit,
     EncodeResult,
     SymbolsUnit,
     ThreeWordsCheckedResult,
+    WordTableUnit,
 )
+from type.status import CacheStatus, ExitCode, MessageType
+from window.window import AdderWindow
+
 from .command import (
-    CommandRunable,
-    EncodeCommand,
-    SimpleCommand,
-    QueryCommand,
-    EmojiQueryCommand,
-    SymbolsQueryCommand,
-    ExtraQueryCommand,
-    CheckThreeCommand,
     CheckChaifenCommand,
-    TinyPinyinCommand,
+    CheckThreeCommand,
+    CommandRunable,
+    EmojiQueryCommand,
+    EncodeCommand,
+    ExtraQueryCommand,
     ImportWordsCommand,
+    QueryCommand,
+    SimpleCommand,
+    SymbolsQueryCommand,
+    TinyPinyinCommand,
 )
 
 
@@ -121,7 +122,7 @@ class AdderController(QObject):
                 self._view.showMsg("添加成功并自动编码三简词")
             elif not cacheStatus.isException():
                 self._view.clear()
-                # * 重新查询重码结果
+                # NOTE: 重新查询重码结果
                 isEnglish = cacheStatus == CacheStatus.ENGLISH
                 results = self._model.query(code, isEnglish)
                 self._view.setTableData(code, results)
@@ -159,7 +160,7 @@ class AdderController(QObject):
             results = self._model.query(info["code"], info["isEnglish"])
             if not info["isEnglish"] and len(results) > 0 and info["weight"] == 0:
                 newWeight = results[-1]["weight"] - 10
-                self._view.setWeight(newWeight if newWeight >= 0 else 0)
+                self._view.setWeight(max(newWeight, 0))
             self._view.setTableData(info["code"], results)
             self._view.showMsg("编码成功")
         else:
@@ -182,7 +183,7 @@ class AdderController(QObject):
             results = self._model.query(info["code"], info["isEnglish"])
             if not info["isEnglish"] and len(results) > 0 and info["weight"] == 0:
                 newWeight = results[-1]["weight"] - 10
-                self._view.setWeight(newWeight if newWeight >= 0 else 0)
+                self._view.setWeight(max(newWeight, 0))
             self._view.setTableData(info["code"], results)
             self._view.showMsg("简码编码成功")
         else:
@@ -309,7 +310,7 @@ class AdderController(QObject):
                 self._view.setEncodeInfo(info)
                 if not info["isEnglish"] and len(results) > 0 and info["weight"] == 0:
                     newWeight = results[-1]["weight"] - 10
-                    self._view.setWeight(newWeight if newWeight >= 0 else 0)
+                    self._view.setWeight(max(newWeight, 0))
                 self._view.setTableData(info["code"], results)
                 self._view.switchToTab(0)
                 self._view.showMsg("完成事件并自动为新词条编码")

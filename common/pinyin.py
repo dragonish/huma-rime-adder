@@ -1,7 +1,6 @@
 #!/usr/bin/env python
-# coding: utf-8
 
-from pypinyin import lazy_pinyin, Style
+from pypinyin import Style, lazy_pinyin
 
 
 def getPinyin(word: str) -> str:

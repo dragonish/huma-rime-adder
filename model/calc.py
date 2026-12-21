@@ -1,31 +1,31 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import copy
-import io
 import os
 import re
 from typing import cast
+
 from loguru import logger
+
+from common.conversion import getCleanWord, safeGet, strToInt
+from common.english import isPureEnglish
+from common.file import getTableSource, readFile
+from common.number import isPureNumericStr
+from common.pinyin import getPinyin, getTonePinyin
+from model.cache import CacheList, DeleteCacheList
+from model.columns import ColumnsModel
 from type.dict import (
+    CacheTableUnit,
     CacheUnit,
     CodeTableUnit,
-    CacheTableUnit,
-    WordTableUnit,
     CodeUnit,
     EncodeResult,
     SymbolsUnit,
-    TigressFiles,
     ThreeWordsCheckedResult,
+    TigressFiles,
+    WordTableUnit,
 )
-from type.status import ExitCode, CacheStatus
-from model.columns import ColumnsModel
-from model.cache import CacheList, DeleteCacheList
-from common.file import getTableSource, readFile
-from common.conversion import safeGet, strToInt, getCleanWord
-from common.pinyin import getPinyin, getTonePinyin
-from common.english import isPureEnglish
-from common.number import isPureNumericStr
+from type.status import CacheStatus, ExitCode
 
 
 class CalcModel:
@@ -166,7 +166,7 @@ class CalcModel:
             code=len(self._codeDict),
         )
 
-        # ? 补充字母表，以支持编码包含字母的词条
+        # TIP: 补充字母表，以支持编码包含字母的词条
         letters = "abcdefghijklmnopqrstuvwxyz"
         for ch in letters:
             self._characterDict[ch] = ch
@@ -239,7 +239,7 @@ class CalcModel:
             len(self._charset),
         )
 
-        # * 补充一些字母
+        # NOTE: 补充一些字母
         letters = "abcdefghijklmnopqrstuvwxyz"
         for ch in letters:
             self._charset.add(ch)
@@ -506,7 +506,7 @@ class CalcModel:
             cacheItem = cacheList.find(word, code)
             if cacheItem:
                 if deleteCacheList.find(word, code, cacheItem["weight"]):
-                    # * 若存在于删除缓存中，则跳过处理
+                    # NOTE: 若存在于删除缓存中，则跳过处理
                     continue
                 input = columns.str.format(
                     text=word, code=code, weight=cacheItem["weight"]
@@ -535,7 +535,7 @@ class CalcModel:
             code = item["code"]
             weight = item["weight"]
             if deleteCacheList.find(word, code, weight):
-                # * 若存在于删除缓存中，则跳过处理
+                # NOTE: 若存在于删除缓存中，则跳过处理
                 continue
             input = columns.str.format(text=word, code=code, weight=weight)
             writeContent.append(input)
@@ -546,7 +546,7 @@ class CalcModel:
                 weight=weight,
             )
 
-        with io.open(englishFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(englishFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeContent:
                 f.write(line + "\n")
 
@@ -556,8 +556,8 @@ class CalcModel:
         """重写字集码表文件"""
         charsetFile = self._tigressFiles["charset"]
         logger.info("开始重写字集码表: {}", charsetFile)
-        with io.open(charsetFile, mode="a+", newline="\n", encoding="utf-8") as f:
-            f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
+        with open(charsetFile, mode="a+", newline="\n", encoding="utf-8") as f:
+            f.seek(0)  # TIP: 因为 "a+" 权限打开时默认在文件末尾
             content = f.read()
 
             # 移动到文件末尾以准备写入
@@ -606,13 +606,13 @@ class CalcModel:
             cacheItem = cacheList.find(word, code)
             if cacheItem:
                 if deleteCacheList.find(word, code, cacheItem["weight"]):
-                    # * 若存在于删除缓存中，则跳过处理
+                    # NOTE: 若存在于删除缓存中，则跳过处理
                     continue
                 input = columns.str.format(
                     text=word, code=code, weight=cacheItem["weight"]
                 )
                 if len(fields) == 4:
-                    # ? 补全造词码部分
+                    # TIP: 补全造词码部分
                     input += "\t" + fields[3]
                 writeContent.append(input)
                 logger.info(
@@ -638,7 +638,7 @@ class CalcModel:
             code = item["code"]
             weight = item["weight"]
             if deleteCacheList.find(word, code, weight):
-                # * 若存在于删除缓存中，则跳过处理
+                # NOTE: 若存在于删除缓存中，则跳过处理
                 continue
             input = columns.str.format(
                 text=word,
@@ -653,7 +653,7 @@ class CalcModel:
                 weight=weight,
             )
 
-        with io.open(charactersFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(charactersFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeContent:
                 f.write(line + "\n")
         logger.info("重写单字码表完成")
@@ -691,7 +691,7 @@ class CalcModel:
             cacheItem = cacheList.find(word, code)
             if cacheItem:
                 if deleteCacheList.find(word, code, cacheItem["weight"]):
-                    # * 若存在于删除缓存中，则跳过处理
+                    # NOTE: 若存在于删除缓存中，则跳过处理
                     continue
                 input = columns.str.format(
                     text=word,
@@ -719,11 +719,11 @@ class CalcModel:
 
         for item in cacheList:
             if deleteCacheList.find(item["word"], item["code"], item["weight"]):
-                # * 若存在于删除缓存中，则跳过处理
+                # NOTE: 若存在于删除缓存中，则跳过处理
                 continue
             self._tigressCached.append(item)
 
-        with io.open(phrasesFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(phrasesFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeContent:
                 f.write(line + "\n")
         logger.info("重写词组码表完成")
@@ -773,7 +773,7 @@ class CalcModel:
             item = cacheList.find(word, code)
             if item:
                 if deleteCacheList.find(word, code, item["weight"]):
-                    # * 若存在于删除缓存中，则跳过处理
+                    # NOTE: 若存在于删除缓存中，则跳过处理
                     continue
                 input = columns.str.format(
                     text=word,
@@ -807,7 +807,7 @@ class CalcModel:
                 logger.info("简词码 {code} 与新增常用字冲突，故跳过处理")
                 continue
             elif deleteCacheList.find(word, code, weight):
-                # * 若存在于删除缓存中，则跳过处理
+                # NOTE: 若存在于删除缓存中，则跳过处理
                 continue
             else:
                 input = columns.str.format(
@@ -823,7 +823,7 @@ class CalcModel:
                     weight=weight,
                 )
 
-        with io.open(simpleFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(simpleFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeContent:
                 f.write(line + "\n")
         logger.info("重写简词码表完成")
@@ -863,7 +863,7 @@ class CalcModel:
             cacheItem = cacheList.find(word, code)
             if cacheItem:
                 if deleteCacheList.find(word, code, cacheItem["weight"]):
-                    # * 若存在于删除缓存中，则跳过处理
+                    # NOTE: 若存在于删除缓存中，则跳过处理
                     continue
                 input = columns.str.format(
                     text=word,
@@ -897,7 +897,7 @@ class CalcModel:
                 code = item["code"]
                 weight = item["weight"]
                 if deleteCacheList.find(word, code, weight):
-                    # * 若存在于删除缓存中，则跳过处理
+                    # NOTE: 若存在于删除缓存中，则跳过处理
                     continue
                 input = columns.str.format(
                     text=word,
@@ -915,11 +915,9 @@ class CalcModel:
 
             if self._pinyinFileStatus and len(pinyinCacheSet) > 0:
                 logger.info("开始处理拼音码表文件: {}", pinyinFile)
-                with io.open(
-                    pinyinFile, mode="a+", newline="\n", encoding="utf-8"
-                ) as f:
+                with open(pinyinFile, mode="a+", newline="\n", encoding="utf-8") as f:
                     pinyinColmuns = ColumnsModel()
-                    f.seek(0)  # ? 因为 "a+" 权限打开时默认在文件末尾
+                    f.seek(0)  # TIP: 因为 "a+" 权限打开时默认在文件末尾
                     for line in f:
                         if pinyinColmuns.isCompleted:
                             break
@@ -947,7 +945,7 @@ class CalcModel:
 
             if self._pinyinTipFileStatus and len(pinyinCacheSet) > 0:
                 logger.info("开始处理拼音滤镜文件: {}", pinyinOpenccFile)
-                with io.open(
+                with open(
                     pinyinOpenccFile, mode="a+", newline="\n", encoding="utf-8"
                 ) as f:
                     for word in pinyinCacheSet:
@@ -959,7 +957,7 @@ class CalcModel:
                         )
                     logger.info("处理拼音滤镜文件完成")
 
-        with io.open(mainFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(mainFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeContent:
                 f.write(line + "\n")
         logger.info("重写主码表完成")
@@ -988,7 +986,7 @@ class CalcModel:
                     logger.info("重写表情: {word} -> {units}", word=word, units=units)
 
             if len(units) != 0:
-                # ? 忽略空列表，即表示删除此行
+                # TIP: 忽略空列表，即表示删除此行
                 writeList.append(f"{word}\t{word} {' '.join(units)}")
 
         for cacheKey in self._emojiCached:
@@ -997,7 +995,7 @@ class CalcModel:
                 writeList.append(f"{cacheKey}\t{cacheKey} {' '.join(units)}")
                 logger.info("新增表情: {word} -> {units}", word=cacheKey, units=units)
 
-        with io.open(emojiFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(emojiFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeList:
                 f.write(line + "\n")
         logger.info("重写表情码表完成")
@@ -1088,7 +1086,7 @@ class CalcModel:
                     comment=lastComment,
                 )
 
-        with io.open(symbolsFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(symbolsFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeList:
                 f.write(line + "\n")
         logger.info("重写符号码表完成")
@@ -1133,7 +1131,7 @@ class CalcModel:
                 cacheDict[word] = [code]
                 writeContent.append(line)
 
-        with io.open(pinyinFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(pinyinFile, mode="w", newline="\n", encoding="utf-8") as f:
             for line in writeContent:
                 f.write(line + "\n")
         logger.info("整理拼音码表文件完毕")
@@ -1153,7 +1151,7 @@ class CalcModel:
         self._parseMain()
 
         logger.info("解析拼音滤镜文件: {}", pinyinOpenccFile)
-        # ? 记录旧滤镜文件中已整理过的条目，避免手动调整后的编码会被再次整理给覆盖
+        # TIP: 记录旧滤镜文件中已整理过的条目，避免手动调整后的编码会被再次整理给覆盖
         lines = readFile(pinyinOpenccFile)
         for line in lines:
             item = line.strip()
@@ -1176,7 +1174,7 @@ class CalcModel:
 
         # 使用排序后的列表确保顺序一致
         wordList = sorted(wordSet)
-        with io.open(pinyinOpenccFile, mode="w", newline="\n", encoding="utf-8") as f:
+        with open(pinyinOpenccFile, mode="w", newline="\n", encoding="utf-8") as f:
             for unit in wordList:
                 if unit in oldDict:
                     input = unit + "\t" + oldDict[unit] + "\n"
@@ -1245,7 +1243,7 @@ class CalcModel:
                         additionalEntries[tc] = threeWords.copy()
 
         # 过滤一遍需要补充的结果
-        for ae in additionalEntries:
+        for ae in additionalEntries:  # noqa: PLC0206
             logger.info(
                 "可选编码成 {code} 的词条: {words}",
                 code=ae,
@@ -1899,7 +1897,7 @@ class CalcModel:
                     unit["weight"] = weight
                     break
 
-            # ? 此处不应添加字集条目
+            # TIP: 此处不应添加字集条目
         return cacheStatus
 
     def getWorkDir(self) -> str:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 import configparser
 import sys
+
 from type.dict import Config, TigressFiles
 
 
@@ -45,7 +45,7 @@ def loadConfig(configFile: str | None) -> Config:
                 for key, value in parser["TIGRESS"].items():
                     if value:
                         config["tigress"][key] = value
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"警告：读取配置文件失败: {e}", file=sys.stderr)
 
     return config

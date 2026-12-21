@@ -1,14 +1,13 @@
 #!/usr/bin/env python
-# coding: utf-8
+
 
 from PyQt6.QtWidgets import QApplication
-from typing import Optional
 
 
 class Application:
     """应用程序管理器"""
 
-    _instance: Optional[QApplication] = None
+    _instance: QApplication | None = None
 
     @classmethod
     def getInstance(cls) -> QApplication:

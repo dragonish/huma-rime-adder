@@ -1,9 +1,9 @@
 #!/usr/bin/env python
-# coding: utf-8
 
 from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtWidgets import QLabel, QLineEdit, QPushButton, QSizePolicy
 from PyQt6.QtGui import QCursor, QDesktopServices
+from PyQt6.QtWidgets import QLabel, QLineEdit, QPushButton, QSizePolicy
+
 from common.file import openDirectory
 
 WINDOW_WIDTH = 520

@@ -24,6 +24,8 @@ if %errorlevel% == 0 (
     )
   )
   echo 无法找到小狼毫输入法程序
+  pause
+  goto :end
 ) else if %errorlevel% == 1 (
   echo huma-rime-adder.exe 返回了错误代码 1。暂停执行...
   pause

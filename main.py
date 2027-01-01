@@ -64,4 +64,15 @@ if __name__ == "__main__":
     if config["input"]:
         controller.encodeWord(config["input"])
 
-    sys.exit(adderApp.exec())
+    exitCode = adderApp.exec()
+
+    # 将真实退出码落盘到脚本指定的文件，避免进程退出阶段异常覆盖退出码
+    rcFile = os.environ.get("HUMA_RC_FILE")
+    if rcFile:
+        try:
+            with open(rcFile, "w", encoding="utf-8") as f:
+                f.write(str(exitCode))
+        except OSError:
+            pass
+
+    sys.exit(exitCode)

@@ -5,6 +5,11 @@ setlocal
 
 echo 运行猛击虎码加词器...
 
+:: 程序退出阶段可能被 weasel.dll 带崩，导致真实退出码丢失
+:: 由程序在退出前把真实退出码写入该文件，脚本优先读取它
+set "HUMA_RC_FILE=%TEMP%\huma-rime-adder.rc"
+del /q "%HUMA_RC_FILE%" >nul 2>nul
+
 :: 检查是否有参数传递
 if not "%~1"=="" (
     :: 如果有参数，将参数传递给 huma-rime-adder.exe
@@ -14,6 +19,11 @@ if not "%~1"=="" (
     huma-rime-adder.exe
 )
 set "rc=%errorlevel%"
+
+if exist "%HUMA_RC_FILE%" (
+  set /p rc=<"%HUMA_RC_FILE%"
+  del /q "%HUMA_RC_FILE%" >nul 2>nul
+)
 
 :: ExitCode: 0=SUCCESS 1=ERROR 3=NOTHING 4=FORCE_EXIT
 if "%rc%"=="1" (
@@ -30,7 +40,7 @@ if "%rc%"=="3" (
   goto :end
 )
 if not "%rc%"=="0" (
-  echo 警告: 程序异常终止（退出代码 %rc%），可能是在退出阶段崩溃；继续尝试重新部署...
+  echo 警告: 程序异常终止（退出代码 %rc%），可能是在写入前崩溃；继续尝试重新部署...
 )
 
 echo 重新部署小狼毫输入法...
